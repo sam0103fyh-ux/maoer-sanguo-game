@@ -13,6 +13,7 @@ import { optimizeHorror } from './horrorperf.js';
 import { createJiangshi, registerJiangshiType, JIANGSHI_MAX } from './jiangshi.js';
 import { createMageCombat } from './magecombat.js';
 import { createHongKongMonster, registerHongKongMonsterType, HK_MONSTER_TYPE, HK_MONSTER_MAX } from './hkmonster.js';
+import { createSnakeBoss, registerSnakeBossType, SNAKE_BOSS_TYPE, SNAKE_BOSS_AT } from './snakeboss.js';
 import { createHero, animateHero, ENEMY_TYPES, createEnemyMeshes, createEnemyMeshesAsync, loadHeroInto, HEROES } from './actors.js';
 
 const params = new URLSearchParams(location.search);
@@ -62,7 +63,10 @@ const HORROR = MAP_ID === 'horror';
 registerJiangshiType(ENEMY_TYPES);
 let jiangshi = null;
 let hkMonster = null;
+let snakeBoss = null;
+let snakeBossSpawned = false;
 if (MAP_ID === 'hongkong') registerHongKongMonsterType(ENEMY_TYPES);
+if (HORROR) registerSnakeBossType(ENEMY_TYPES);
 const world = new World(20261224, MAP_ID);
 if (HORROR) applyHorrorWorld(world);
 const sun = new THREE.DirectionalLight(0xfff0d0, 2.2);
@@ -616,7 +620,24 @@ function updateSpawns(dt) {
       spawnEnemy(typ, p.x, p.z);
     }
   }
-  if (HORROR) return; // 恐怖地圖唔加第一個地圖嘅精英、小首領、首領同限時事件
+  if (HORROR) {
+    // 恐怖地圖唔加第一個地圖嘅精英、小首領、首領同限時事件；只加蛇身女仔首領
+    if (!snakeBossSpawned && snakeBoss && snakeBoss.loaded && gameTime >= SNAKE_BOSS_AT) {
+      snakeBossSpawned = true;
+      const fx = Math.sin(P.facing || Math.PI), fz = Math.cos(P.facing || Math.PI);
+      let placed = null;
+      for (const d of [20, 24, 16, 28, 12]) {
+        const x = P.x + fx * d, z = P.z + fz * d;
+        const g = world.groundAt(x, z, 50);
+        if (g >= 0) { placed = { x, z }; break; }
+      }
+      if (!placed) placed = outsideViewSpawn() || { x: P.x, z: P.z - 20 };
+      const e = spawnEnemy(SNAKE_BOSS_TYPE, placed.x, placed.z);
+      if (e) announce('蛇女小青出現！');
+      else snakeBossSpawned = false;
+    }
+    return;
+  }
   eliteTimer -= dt;
   if (eliteTimer <= 0) { eliteTimer = 50; const p = outsideViewSpawn(); if (p) { spawnEnemy('elite', p.x, p.z); announce('精英・赤目出現！'); } }
   miniTimer -= dt;
@@ -1857,7 +1878,7 @@ function updateHUD(dt) {
     $('weaponList').innerHTML = ownedListHTML() + (mageActive() ? [['幽火彈','assets/hud-icons/ghostbolt.png'],['陰風漩渦','assets/hud-icons/vortex.png'],['寒霜咒','assets/hud-icons/frost.png'],['魂燈','assets/hud-icons/soullamp.png'],['咒印爆','assets/hud-icons/sigil.png']].map(([n,src]) => src ? `<div class="slot">${hudIcon(src, n)}</div>` : `<div class="slot">${n}</div>`).join('') : '');
     drawMinimap();
   }
-  const boss = enemies.find(e => e.alive && (e.type === 'boss' || e.type === 'miniboss'));
+  const boss = enemies.find(e => e.alive && (e.type === 'boss' || e.type === 'miniboss' || e.type === 'snakeboss'));
   const bb = $('bossbar');
   if (boss) { bb.style.display = 'block'; $('bossName').textContent = ENEMY_TYPES[boss.type].name; $('bossFill').style.width = Math.max(0, boss.hp / boss.maxHp * 100) + '%'; } else bb.style.display = 'none';
   if (announceT > 0) { announceT -= dt; if (announceT <= 0) $('announce').classList.remove('show'); }
@@ -1937,6 +1958,7 @@ function frame(now) {
     scene.background.setHex(0x0d3338);
     if (horrorEnemies) horrorEnemies.update(enemies, dt);
     if (jiangshi) jiangshi.updateVisual(dt);
+    if (snakeBoss) snakeBoss.updateVisual(enemies, dt, P);
   }
   if (hkMonster) hkMonster.updateVisual(dt);
   if (HORROR) {
@@ -1976,6 +1998,8 @@ async function bootAssets() {
       horrorEnemies = createHorrorEnemies(scene, horrorBuild.loaded);
       jiangshi = createJiangshi({ scene, enemies, ENEMY_TYPES });
       window.__jiangshiLoad = await jiangshi.ready;
+      snakeBoss = createSnakeBoss({ scene });
+      window.__snakeBossLoad = await snakeBoss.ready;
       horrorBuild.shipDeckSpawn = (await import('./horror.js')).shipDeckSpawn();
       horrorFx = createHorrorFx({
         scene, world, P, hero, enemies, camera, stats, owned,
@@ -2066,6 +2090,8 @@ window.G = {
   horrorWaveLog,
   horrorSpawnWave,
   get jiangshi() { return jiangshi; },
+  get snakeBoss() { return snakeBoss; },
+  snakeBossInfo() { return snakeBoss ? snakeBoss.info(enemies) : null; },
   get hkMonster() { return hkMonster; },
   get mageCombat() { return mageCombat; },
   get huangBow() { return huangBow; },
