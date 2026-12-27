@@ -13,6 +13,7 @@ export const HORROR_FILES = {
   tree: { url: 'assets/horror/ghostfire-peach-tree.glb', upload: 'c2179a22c94414f7307e104755d9fb945972ff0481d76073d470dc6bb90189db.glb', name: '鬼火桃樹' },
   lion: { url: 'assets/horror/guardian-lion.glb', upload: '834d3c6c6aabc3e5954192ad4b42034b6f66f836c3784a0b469b8af4b7e830c6.glb', name: '石獅' },
   ship: { url: 'assets/horror/ghostfire-warship.glb', upload: 'dcba21b08500bff37640ccda1bb8a46fb4035d7040ad4eb4d6a9dc9374cce863.glb', name: '鬼火戰船' },
+  monster: { url: 'assets/horror/horror-monster-opt.glb', upload: '93d6d8efb3b3b2c7f6a77b2c52fc5bf2276ec727876740cbcff8b53c959b2ad5.glb', name: '黑骨恐怖怪' },
 };
 
 // 更正：只留一架鬼船，放大到原模型 3 倍；直立擺喺最東邊，船長沿南北（平行東界），西側船舷入口向西對住主路
@@ -692,7 +693,29 @@ export async function buildHorror(scene, world) {
     group.add(obj);
     return obj;
   };
-  place('gate', 0, 0, -55, 0, 1);
+  // 三度城門：原有北面三國鬼門 + 西高台城門 + 東高台城門（底座貼合 horrorTerrain 高度，中門同左右繞路保持暢通）
+  const HORROR_GATES = [
+    { name: 'north-gate', x: 0, y: horrorTerrain(0, -55), z: -55, rotY: 0 },
+    { name: 'west-gate', x: -52, y: horrorTerrain(-52, 32), z: 32, rotY: Math.PI / 2 },
+    { name: 'east-gate', x: 48, y: horrorTerrain(48, 16), z: 16, rotY: 0 },
+  ];
+  for (const g of HORROR_GATES) {
+    const o = place('gate', g.x, g.y, g.z, g.rotY, 1);
+    if (o) o.name = g.name;
+  }
+  // 兩隻優化版黑骨恐怖怪地標：分別鎮守北城門同東高台城門外側，貼地且完全避開門洞、繞路、樓梯同斜坡
+  const HORROR_MONSTERS = [
+    { name: 'horror-monster-north', x: 11.6, y: horrorTerrain(11.6, -51.5), z: -51.5, rotY: -0.35, scale: 1.85 },
+    { name: 'horror-monster-east', x: 57.0, y: horrorTerrain(57.0, 16.8), z: 16.8, rotY: -0.25, scale: 1.85 },
+  ];
+  world.horrorMonsters = [];
+  for (const m of HORROR_MONSTERS) {
+    const o = place('monster', m.x, m.y, m.z, m.rotY, m.scale);
+    if (o) {
+      o.name = m.name;
+      world.horrorMonsters.push({ ...m, obj: o });
+    }
+  }
   const lionL = place('lion', -14, 0, -48, 0, 1);
   const lionR = place('lion', 14, 0, -48, 0, 1);
   place('altar', ALTAR.x, ALTAR.y, ALTAR.z, 0, 1);
@@ -738,13 +761,27 @@ export async function buildHorror(scene, world) {
   // 碰撞
   const colliders = [];
   const blockers = [];
-  // 鬼門：左右柱同頂樑分開。開口實測內側 x=±2.5
-  blockers.push({ x0: -6.24, x1: -2.5, z0: -57.4, z1: -52.6, base: 0, top: 8.5 });
-  blockers.push({ x0: 2.5, x1: 6.24, z0: -57.4, z1: -52.6, base: 0, top: 8.5 });
-  blockers.push({ x0: -2.5, x1: 2.5, z0: -57.4, z1: -52.6, base: 5.08, top: 12.3 });
+  // 三度鬼門：全部採用左右柱同頂樑分開碰撞，中央 5 米門洞完全可通行
+  const addGateBlockers = (gx, gy, gz, rotY) => {
+    const ew = Math.abs(Math.sin(rotY)) > 0.7;
+    if (!ew) {
+      blockers.push({ x0: gx - 6.24, x1: gx - 2.5, z0: gz - 2.4, z1: gz + 2.4, base: gy, top: gy + 8.5 });
+      blockers.push({ x0: gx + 2.5, x1: gx + 6.24, z0: gz - 2.4, z1: gz + 2.4, base: gy, top: gy + 8.5 });
+      blockers.push({ x0: gx - 2.5, x1: gx + 2.5, z0: gz - 2.4, z1: gz + 2.4, base: gy + 5.08, top: gy + 12.3 });
+    } else {
+      blockers.push({ x0: gx - 2.4, x1: gx + 2.4, z0: gz - 6.24, z1: gz - 2.5, base: gy, top: gy + 8.5 });
+      blockers.push({ x0: gx - 2.4, x1: gx + 2.4, z0: gz + 2.5, z1: gz + 6.24, base: gy, top: gy + 8.5 });
+      blockers.push({ x0: gx - 2.4, x1: gx + 2.4, z0: gz - 2.5, z1: gz + 2.5, base: gy + 5.08, top: gy + 12.3 });
+    }
+  };
+  for (const g of HORROR_GATES) addGateBlockers(g.x, g.y, g.z, g.rotY);
   // 石獅
   colliders.push({ x: -14, z: -48, r: 1.25, base: 0, top: 3.6 });
   colliders.push({ x: 14, z: -48, r: 1.25, base: 0, top: 3.6 });
+  // 黑骨恐怖怪地標碰撞（細圓柱，唔擋路）
+  for (const m of HORROR_MONSTERS) {
+    colliders.push({ x: m.x, z: m.z, r: 1.05, base: m.y, top: m.y + 3.6 });
+  }
   // 桃樹樹幹
   for (const [x, z, r, s] of trees) if (!inSidePath(x, z, 2)) colliders.push({ x, z, r: 0.85 * s, base: 0, top: 9 * s });
   // 寶箱
@@ -1221,6 +1258,23 @@ function dressHorror(group, world, loaded, stone, colliders) {
       world.horrorAnim.cloths.push(p);
     }
   };
+  // 靜態自發光燈籠：唔加動態點光源，保持流暢並由 horrorperf 合併
+  const staticLantern = (x, z) => {
+    const y = gy(x, z);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 2.2, 6), poleMat);
+    pole.position.set(x, y + 1.1, z); group.add(pole);
+    const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.55, 0.42), glow);
+    lamp.position.set(x, y + 2.15, z); group.add(lamp);
+  };
+  const shortWall = (x, z, yaw, len = 2.4, h = 1.25) => {
+    const y = gy(x, z);
+    const m = new THREE.Mesh(new THREE.BoxGeometry(len, h, 0.45), rubbleMat);
+    m.position.set(x, y + h * 0.5, z);
+    m.rotation.y = yaw;
+    m.castShadow = true; m.receiveShadow = true;
+    group.add(m);
+    solid(x, z, len * 0.42, h + 0.15);
+  };
 
   const spots = [
     [-8, 48], [8, 46], [-10, 36], [11, 34], [-9, 24], [10, 22], [-12, 14], [12, 12],
@@ -1229,7 +1283,7 @@ function dressHorror(group, world, loaded, stone, colliders) {
     [-22, 8], [16, -2], [22, 6], [-14, -36], [14, -34],
     [-58, 36], [-66, 30], [-70, 18], [-68, 2], [-62, -10], [-48, 40], [-44, -16],
     [-60, 8], [-72, 40], [-55, -16],
-    [60, 16], [68, 10], [72, 0], [66, -20], [58, -30], [70, -28], [48, 20], [74, 18],
+    [60, 16], [68, 10], [72, 0], [66, -20], [58, -30], [70, -28], [40, 22], [74, 18],
     [62, -8], [46, -28],
     [-30, 48], [30, 46], [-34, -48], [32, -50], [24, 52], [-24, 54],
     [-6, 60], [7, 62], [40, 40], [-40, 50],
@@ -1277,7 +1331,7 @@ function dressHorror(group, world, loaded, stone, colliders) {
   }
   const extraLions = [
     [-20, 46, 0.4, 0.75], [20, 44, -0.5, 0.8], [-62, 18, 1.2, 0.7], [64, -4, -1.1, 0.85],
-    [-10, -46, 0.2, 0.65], [12, -46, 3.0, 0.7], [-44, 36, 0.8, 0.6], [50, 16, -0.6, 0.72],
+    [-10, -46, 0.2, 0.65], [12, -46, 3.0, 0.7], [-44, 36, 0.8, 0.6], [56, 21, -0.4, 0.85],
   ];
   for (const [x, z, r, s] of extraLions) {
     if (inSidePath(x, z, 2)) continue;
@@ -1298,5 +1352,84 @@ function dressHorror(group, world, loaded, stone, colliders) {
       world.horrorAnim.decoChests.push({ x, y: gy(x, z), z, obj: o });
     }
     solid(x, z, 0.9 * s, 1.2 * s);
+  }
+
+  // 三度城門周圍同附近稀疏地帶加密（全部非樹木物件，唔加樹、唔加動態點光源，保持門洞同左右繞路暢通）
+  const gateLions = [
+    [-45.5, 27.2, Math.PI / 2, 0.85], [-45.5, 36.8, Math.PI / 2, 0.85],
+    [40.5, 21.0, 0.35, 0.85],
+  ];
+  for (const [x, z, r, s] of gateLions) {
+    if (inSidePath(x, z, 2)) continue;
+    const o = place('lion', x, z, r, s);
+    world.horrorAnim.lions.push({ x, z, y: gy(x, z), obj: o });
+    solid(x, z, 1.05 * s, 2.6 * s);
+  }
+
+  const denseNonTreeProps = [
+    // 北城門 (0, -55) 周圍加密（20 件）
+    ['brokenWall', -9.5, -55, 0.08, 0.9], ['brokenWall', 9.5, -55, -0.08, 0.9],
+    ['shortWall', -16.5, -52, 0.42, 2.6, 1.3], ['shortWall', 16.5, -52, -0.42, 2.6, 1.3],
+    ['shortWall', -12.5, -60, -0.25, 2.4, 1.2], ['shortWall', 12.5, -60, 0.25, 2.4, 1.2],
+    ['staticLantern', -5.2, -50.2], ['staticLantern', 5.2, -50.2],
+    ['staticLantern', -5.2, -59.5], ['staticLantern', 5.2, -59.5],
+    ['banner', -7.4, -52.2, 0.2], ['banner', 7.4, -52.2, -0.2],
+    ['talisman', -7.2, -57.8], ['talisman', 7.2, -57.8],
+    ['shrine', -14.5, -57.5, 0.35], ['shrine', 14.5, -57.5, -0.35],
+    ['rubble', -8.5, -50.8, 1.0], ['rubble', 8.5, -50.8, 1.05],
+    ['bones', -5.8, -51.5], ['bones', 6.0, -58.5],
+
+    // 西高台城門 (-52, 32) 周圍加密（18 件 + 2 隻門前石獅 = 20 件）
+    ['brokenWall', -56.8, 26.8, Math.PI / 2 + 0.15, 0.85], ['brokenWall', -56.8, 37.2, Math.PI / 2 - 0.15, 0.85],
+    ['shortWall', -42.5, 26.2, 0.25, 2.4, 1.25], ['shortWall', -42.5, 37.8, -0.25, 2.4, 1.25],
+    ['shortWall', -61.5, 28.5, 0.3, 2.3, 1.15],
+    ['staticLantern', -47.8, 28.8], ['staticLantern', -47.8, 35.2],
+    ['staticLantern', -56.2, 28.8], ['staticLantern', -56.2, 35.2],
+    ['banner', -48.5, 26.4, 0.5], ['banner', -48.5, 37.6, -0.5],
+    ['talisman', -55.6, 25.8], ['talisman', -55.6, 38.2],
+    ['shrine', -60.5, 36.2, 0.8],
+    ['rubble', -46.5, 25.4, 0.95], ['rubble', -58.2, 34.8, 0.9],
+    ['bones', -47.2, 36.5], ['bones', -57.5, 29.0],
+
+    // 東高台城門 (48, 16) 周圍加密（18 件 + 2 隻門前石獅 = 20 件）
+    ['brokenWall', 42.2, 22.8, 0.18, 0.82], ['brokenWall', 54.2, 22.8, -0.18, 0.82],
+    ['shortWall', 36.2, 12.0, 0.35, 2.2, 1.2], ['shortWall', 58.5, 11.8, -0.35, 2.2, 1.2],
+    ['staticLantern', 44.2, 19.8], ['staticLantern', 51.8, 19.8],
+    ['staticLantern', 44.2, 12.2], ['staticLantern', 51.8, 12.2],
+    ['banner', 42.5, 19.2, 0.25], ['banner', 53.5, 19.2, -0.25],
+    ['talisman', 42.6, 12.4], ['talisman', 53.4, 12.4],
+    ['shrine', 38.5, 22.4, 0.45], ['shrine', 57.8, 22.4, -0.45],
+    ['rubble', 43.5, 21.2, 0.95], ['rubble', 52.8, 21.2, 0.9],
+    ['bones', 44.5, 11.2], ['bones', 52.2, 11.4],
+
+    // 出生點、祭壇同東西高台之間稀疏地帶補強（38 件）
+    ['shrine', -14, 56, 0.3], ['shrine', 14, 56, -0.3],
+    ['staticLantern', -5.5, 48], ['staticLantern', 5.5, 48],
+    ['banner', -6.2, 38, 0.15], ['banner', 6.2, 38, -0.15],
+    ['rubble', -15, 39, 1.05], ['rubble', 15, 38, 1.0],
+    ['bones', -11, 52], ['bones', 11, 51],
+    ['talisman', -16, 44], ['talisman', 16, 43],
+    ['shortWall', -16, 24, 0.3, 2.5, 1.25], ['shortWall', 16, 22, -0.3, 2.5, 1.25],
+    ['staticLantern', -6.2, 16], ['staticLantern', 6.2, 16],
+    ['rubble', -19, 14, 1.0], ['rubble', 19, 12, 0.95],
+    ['bones', -14, 10], ['bones', 14, 10],
+    ['staticLantern', -5.6, -38], ['staticLantern', 5.6, -38],
+    ['banner', -8.5, -45, 0.2], ['banner', 8.5, -45, -0.2],
+    ['shortWall', -15, -45, 0.28, 2.5, 1.25], ['shortWall', 15, -45, -0.28, 2.5, 1.25],
+    ['talisman', -13, -38], ['talisman', 13, -38],
+    ['shrine', -64, 16, 0.5], ['staticLantern', -43, 12], ['rubble', -64, 24, 1.0], ['bones', -43, 4], ['talisman', -64, 2],
+    ['shrine', 42, -16, -0.5], ['staticLantern', 44, -6], ['rubble', 42, -26, 1.0], ['bones', 45, -10], ['talisman', 42, -32],
+  ];
+  for (const item of denseNonTreeProps) {
+    const [kind, x, z, a, b, c] = item;
+    if (inSidePath(x, z, 2.2)) continue;
+    if (kind === 'brokenWall') brokenWall(x, z, a || 0, b || 0.85);
+    else if (kind === 'shortWall') shortWall(x, z, a || 0, b || 2.4, c || 1.25);
+    else if (kind === 'staticLantern') staticLantern(x, z);
+    else if (kind === 'banner') banner(x, z, a || 0);
+    else if (kind === 'talisman') talisman(x, z);
+    else if (kind === 'shrine') shrine(x, z, a || 0);
+    else if (kind === 'rubble') rubble(x, z, a || 1);
+    else if (kind === 'bones') bones(x, z);
   }
 }

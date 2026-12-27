@@ -30,9 +30,10 @@ const camera = new THREE.PerspectiveCamera(60, 1, 0.3, 900);
 // ---------- 設定 ----------
 const SETTINGS_KEY = '貓耳三國設定';
 const settings = Object.assign(
-  { quality: 'medium', shadows: true, particles: 1, sensitivity: 1, enemyMul: 1, music: 0.5, sfx: 0.7, hero: 'huang' },
+  { quality: 'medium', shadows: true, particles: 1, sensitivity: 1, enemyMul: 1, music: 0.5, sfx: 0.7, hero: 'huang', horrorTrack: 'whispers' },
   JSON.parse(localStorage.getItem(SETTINGS_KEY) || localStorage.getItem('孤燈島設定') || '{}')
 );
+if (settings.horrorTrack !== 'catacombs') settings.horrorTrack = 'whispers';
 // 主角換做黃月英平面像素紙片：舊設定揀咗關銀屏都用黃月英
 settings.hero = 'zhangjiao';
 function applySettings() {
@@ -394,17 +395,24 @@ const PASSIVES = {
 };
 const owned = { weapons: { lantern: 1 }, passives: {}, evolved: {} };
 
+const HERO_BASE_STATS = {
+  zhangjiao: { hp: 100, dmg: 1.00, armor: 1.0, speed: 1.00 },
+  huang:     { hp: 95,  dmg: 1.05, armor: 0.0, speed: 1.22 },
+  guan:      { hp: 120, dmg: 1.20, armor: 3.0, speed: 0.92 },
+  mage:      { hp: 90,  dmg: 1.28, armor: 0.0, speed: 1.00 },
+};
 function recomputeStats() {
   const p = owned.passives;
-  stats.maxHp = 100 + 20 * (p.vitality || 0);
-  stats.armor = 1.5 * (p.armor || 0);
-  stats.speed = 1 + 0.08 * (p.speed || 0);
+  const hb = HERO_BASE_STATS[settings.hero] || HERO_BASE_STATS.zhangjiao;
+  stats.maxHp = hb.hp + 20 * (p.vitality || 0);
+  stats.armor = hb.armor + 1.5 * (p.armor || 0);
+  stats.speed = hb.speed * (1 + 0.08 * (p.speed || 0));
   stats.luck = 0.1 * (p.luck || 0);
   stats.magnet = 4.5 * (1 + 0.3 * (p.magnet || 0));
   stats.regen = 0.4 * (p.regen || 0);
   stats.crit = 0.05 + 0.06 * (p.crit || 0);
   stats.area = 1 + 0.12 * (p.area || 0);
-  stats.damage = 1 + 0.12 * (p.might || 0);
+  stats.damage = hb.dmg * (1 + 0.12 * (p.might || 0));
   stats.cooldown = Math.pow(0.92, p.haste || 0);
   P.maxHp = stats.maxHp;
 }
@@ -595,6 +603,29 @@ function pickHorrorType() {
   if (difficulty() >= 0.5 && Math.random() < 0.12) return 'cavalry';
   return 'zombie';
 }
+function spawnSnakeBossNow() {
+  if (!HORROR) return null;
+  const existing = enemies.find(q => q.alive && q.type === SNAKE_BOSS_TYPE);
+  if (existing) { snakeBossSpawned = true; return existing; }
+  snakeBossSpawned = true;
+  const fx = Math.sin(P.facing || Math.PI), fz = Math.cos(P.facing || Math.PI);
+  let placed = null;
+  for (const d of [20, 24, 16, 28, 12]) {
+    const x = P.x + fx * d, z = P.z + fz * d;
+    const g = world.groundAt(x, z, 50);
+    if (g >= 0) { placed = { x, z }; break; }
+  }
+  if (!placed) placed = outsideViewSpawn() || { x: P.x, z: P.z - 20 };
+  const e = spawnEnemy(SNAKE_BOSS_TYPE, placed.x, placed.z);
+  if (e) {
+    announce('蛇女小青出現！');
+    audio.sfx('boss');
+    audio.updateHorrorBgm(0, true);
+  } else {
+    snakeBossSpawned = false;
+  }
+  return e;
+}
 function updateSpawns(dt) {
   // 恐怖地圖改用同第一個地圖一樣：按場上存活數補到目標，唔再每 14 秒一波
   const m = difficulty();
@@ -621,20 +652,9 @@ function updateSpawns(dt) {
     }
   }
   if (HORROR) {
-    // 恐怖地圖唔加第一個地圖嘅精英、小首領、首領同限時事件；只加蛇身女仔首領
+    // 恐怖地圖唔加第一個地圖嘅精英、小首領、首領同限時事件；只加蛇女小青（九分鐘登場）
     if (!snakeBossSpawned && snakeBoss && snakeBoss.loaded && gameTime >= SNAKE_BOSS_AT) {
-      snakeBossSpawned = true;
-      const fx = Math.sin(P.facing || Math.PI), fz = Math.cos(P.facing || Math.PI);
-      let placed = null;
-      for (const d of [20, 24, 16, 28, 12]) {
-        const x = P.x + fx * d, z = P.z + fz * d;
-        const g = world.groundAt(x, z, 50);
-        if (g >= 0) { placed = { x, z }; break; }
-      }
-      if (!placed) placed = outsideViewSpawn() || { x: P.x, z: P.z - 20 };
-      const e = spawnEnemy(SNAKE_BOSS_TYPE, placed.x, placed.z);
-      if (e) announce('蛇女小青出現！');
-      else snakeBossSpawned = false;
+      spawnSnakeBossNow();
     }
     return;
   }
@@ -1512,10 +1532,159 @@ const audio = (() => {
     if (s === 0 && Math.floor(step / 16) % 2 === 1) tone(scale[4] / 2, 1.2, 'sine', 0.08, 0, musicG);
     step++;
   }
+  // 恐怖區域專用配樂（僅限恐怖地圖，現有島同香港地圖維持原有配樂）
+  const HORROR_TRACKS = {
+    whispers:  { id: 'whispers',  name: '異界低語', url: 'assets/horror/audio/horror-whispers.mp3' },
+    catacombs: { id: 'catacombs', name: '地下墓穴', url: 'assets/horror/audio/horror-catacombs.mp3' },
+    witch:     { id: 'witch',     name: '女巫巢穴', url: 'assets/horror/audio/horror-witch.mp3' },
+  };
+  const horrorEls = {};
+  let activeHorrorId = settings.horrorTrack === 'catacombs' ? 'catacombs' : 'whispers';
+  let fadingOutId = null;
+  let horrorBossOverride = false;
+  let horrorFadeT = 1;
+
+  function horrorTargetVol() {
+    return Math.max(0, Math.min(1, settings.music * 0.75));
+  }
+  function getHorrorEl(id) {
+    if (!HORROR_TRACKS[id]) return null;
+    if (!horrorEls[id]) {
+      const el = new Audio(HORROR_TRACKS[id].url);
+      el.loop = true;
+      el.preload = 'auto';
+      el.volume = 0;
+      horrorEls[id] = el;
+    }
+    return horrorEls[id];
+  }
+  function syncHorrorHud() {
+    const btn = document.getElementById('horrorBgmBtn');
+    if (!btn) return;
+    if (!HORROR) { btn.style.display = 'none'; return; }
+    btn.style.display = 'block';
+    const cur = HORROR_TRACKS[activeHorrorId] || HORROR_TRACKS.whispers;
+    btn.textContent = horrorBossOverride ? ('首領樂：' + cur.name) : ('音樂：' + cur.name + ' ⇄');
+    btn.classList.toggle('boss', horrorBossOverride);
+    btn.title = horrorBossOverride ? '蛇女小青登場中，撳掣可預先切換一般配樂' : '撳掣切換恐怖關配樂（異界低語／地下墓穴）';
+  }
+  function switchHorrorTrack(nextId, immediate = false) {
+    if (!HORROR || !HORROR_TRACKS[nextId]) return;
+    const prevId = activeHorrorId;
+    activeHorrorId = nextId;
+    const nextEl = getHorrorEl(nextId);
+    const vol = horrorTargetVol();
+    if (prevId !== nextId && horrorEls[prevId] && !immediate) {
+      fadingOutId = prevId;
+      horrorFadeT = 0;
+      if (nextEl) {
+        nextEl.volume = 0;
+        if (started) nextEl.play().catch(() => {});
+      }
+    } else {
+      for (const k in horrorEls) {
+        if (k !== nextId) { horrorEls[k].pause(); horrorEls[k].volume = 0; }
+      }
+      fadingOutId = null;
+      horrorFadeT = 1;
+      if (nextEl) {
+        nextEl.volume = vol;
+        if (started) nextEl.play().catch(() => {});
+      }
+    }
+    syncHorrorHud();
+  }
+  function updateHorrorBgm(dt, snakeAlive) {
+    if (!HORROR) return;
+    const wantBoss = !!snakeAlive;
+    const normalId = settings.horrorTrack === 'catacombs' ? 'catacombs' : 'whispers';
+    const desiredId = wantBoss ? 'witch' : normalId;
+    if (wantBoss !== horrorBossOverride || desiredId !== activeHorrorId) {
+      horrorBossOverride = wantBoss;
+      switchHorrorTrack(desiredId, dt <= 0);
+    }
+    const vol = horrorTargetVol();
+    if (horrorFadeT < 1 && dt > 0) {
+      horrorFadeT = Math.min(1, horrorFadeT + dt * 1.4);
+      const curEl = horrorEls[activeHorrorId];
+      if (curEl) curEl.volume = vol * horrorFadeT;
+      if (fadingOutId && horrorEls[fadingOutId]) {
+        horrorEls[fadingOutId].volume = vol * (1 - horrorFadeT);
+        if (horrorFadeT >= 1) {
+          horrorEls[fadingOutId].pause();
+          horrorEls[fadingOutId].volume = 0;
+          fadingOutId = null;
+        }
+      }
+    } else {
+      const curEl = horrorEls[activeHorrorId];
+      if (curEl) curEl.volume = vol;
+    }
+  }
+  function setHorrorTrack(id) {
+    const clean = id === 'catacombs' ? 'catacombs' : 'whispers';
+    settings.horrorTrack = clean;
+    applySettings();
+    if (HORROR) {
+      if (!horrorBossOverride) switchHorrorTrack(clean, false);
+      else syncHorrorHud();
+    }
+    return getHorrorBgm();
+  }
+  function getHorrorBgm() {
+    if (!HORROR) return null;
+    const cur = HORROR_TRACKS[activeHorrorId] || HORROR_TRACKS.whispers;
+    const sel = HORROR_TRACKS[settings.horrorTrack === 'catacombs' ? 'catacombs' : 'whispers'];
+    const el = horrorEls[activeHorrorId];
+    return {
+      track: cur.id,
+      name: cur.name,
+      url: cur.url,
+      selectedTrack: sel.id,
+      selectedName: sel.name,
+      bossOverride: horrorBossOverride,
+      volume: horrorTargetVol(),
+      playing: !!(el && !el.paused),
+    };
+  }
+
   return {
-    start() { init(); if (ctx.state === 'suspended') ctx.resume(); if (!started) { started = true; musicTimer = setInterval(musicStep, 190); } },
+    start() {
+      init();
+      if (ctx.state === 'suspended') ctx.resume();
+      if (!started) {
+        started = true;
+        if (HORROR) {
+          const desired = horrorBossOverride ? 'witch' : (settings.horrorTrack === 'catacombs' ? 'catacombs' : 'whispers');
+          switchHorrorTrack(desired, true);
+        } else {
+          musicTimer = setInterval(musicStep, 190);
+        }
+      } else if (HORROR) {
+        const curEl = getHorrorEl(activeHorrorId);
+        if (curEl && curEl.paused) curEl.play().catch(() => {});
+      }
+    },
     sfx(name) { if (!ctx) return; const now = performance.now(); if (lastSfx[name] && now - lastSfx[name] < 45) return; lastSfx[name] = now; SFX[name] && SFX[name](); },
-    apply() { if (!ctx) return; musicG.gain.value = settings.music * 0.5; sfxG.gain.value = settings.sfx; },
+    apply() {
+      if (ctx) {
+        musicG.gain.value = settings.music * 0.5;
+        sfxG.gain.value = settings.sfx;
+      }
+      if (HORROR) {
+        const desired = horrorBossOverride ? 'witch' : (settings.horrorTrack === 'catacombs' ? 'catacombs' : 'whispers');
+        if (desired !== activeHorrorId) switchHorrorTrack(desired, false);
+        else {
+          const curEl = horrorEls[activeHorrorId];
+          if (curEl) curEl.volume = horrorTargetVol();
+          syncHorrorHud();
+        }
+      }
+    },
+    updateHorrorBgm,
+    setHorrorTrack,
+    getHorrorBgm,
+    syncHorrorHud,
     get ctx() { return ctx; }
   };
 })();
@@ -1528,6 +1697,7 @@ ui.insertAdjacentHTML('beforeend', `
   <div class="stats"><span id="killTxt">擊殺 0</span><span id="lvTxt">等級 1</span><span id="fpsTxt"></span></div>
 </div>
 <div class="timer" id="timerTxt">00:00</div>
+<button id="horrorBgmBtn" class="horror-bgm-btn" type="button" style="display:none"></button>
 <canvas id="minimap" width="150" height="150"></canvas>
 <div class="weapons" id="weaponList"></div>
 <div class="zjskills" id="zjSkills">
@@ -1543,6 +1713,19 @@ ui.insertAdjacentHTML('beforeend', `
 <div id="overlayRoot"></div>
 `);
 const $ = id => document.getElementById(id);
+if (HORROR && $('horrorBgmBtn')) {
+  audio.syncHorrorHud();
+  $('horrorBgmBtn').onclick = () => {
+    audio.start();
+    const next = settings.horrorTrack === 'catacombs' ? 'whispers' : 'catacombs';
+    const info = audio.setHorrorTrack(next);
+    if (info && info.bossOverride) {
+      announce('一般配樂已轉：' + info.selectedName);
+    } else if (info) {
+      announce('背景音樂：' + info.name);
+    }
+  };
+}
 let announceT = 0;
 function announce(txt) { const a = $('announce'); a.textContent = txt; a.classList.add('show'); announceT = 3; }
 function flashScreen() { const f = $('flash'); f.style.opacity = 1; setTimeout(() => f.style.opacity = 0, 120); }
@@ -1627,16 +1810,18 @@ function showSettings(back) {
   <label>粒子 ${sel('sPart', [['0', '關'], ['0.5', '少'], ['1', '正常']], settings.particles)}</label>
   <label>鏡頭靈敏度 <input type="range" id="sSens" min="0.3" max="2.5" step="0.1" value="${settings.sensitivity}"></label>
   <label>敵人數量 ${sel('sEnemy', [['0.5', '少'], ['1', '正常'], ['1.5', '多']], settings.enemyMul)}</label>
+  ${HORROR ? `<label>恐怖關音樂 ${sel('sHorrorTrack', [['whispers', '異界低語'], ['catacombs', '地下墓穴']], settings.horrorTrack)}</label>` : ''}
   <label>音樂 <input type="range" id="sMusic" min="0" max="1" step="0.05" value="${settings.music}"></label>
   <label>音效 <input type="range" id="sSfx" min="0" max="1" step="0.05" value="${settings.sfx}"></label>
   <div style="text-align:center;margin-top:14px"><button class="btn" id="backBtn">返回</button></div></div></div>`;
   const upd = () => {
     settings.quality = $('sQuality').value; settings.shadows = $('sShadow').value === 'true'; settings.particles = parseFloat($('sPart').value);
     settings.sensitivity = parseFloat($('sSens').value); settings.enemyMul = parseFloat($('sEnemy').value);
+    if ($('sHorrorTrack')) settings.horrorTrack = $('sHorrorTrack').value;
     settings.music = parseFloat($('sMusic').value); settings.sfx = parseFloat($('sSfx').value);
     applySettings(); audio.apply();
   };
-  overlay.querySelectorAll('select,input').forEach(el => el.onchange = upd);
+  overlay.querySelectorAll('select,input').forEach(el => { el.onchange = upd; if (el.type === 'range') el.oninput = upd; });
   $('backBtn').onclick = () => back();
 }
 function restart() { location.reload(); }
@@ -1959,6 +2144,7 @@ function frame(now) {
     if (horrorEnemies) horrorEnemies.update(enemies, dt);
     if (jiangshi) jiangshi.updateVisual(dt);
     if (snakeBoss) snakeBoss.updateVisual(enemies, dt, P);
+    audio.updateHorrorBgm(dt, enemies.some(e => e.alive && e.type === SNAKE_BOSS_TYPE));
   }
   if (hkMonster) hkMonster.updateVisual(dt);
   if (HORROR) {
@@ -2092,6 +2278,10 @@ window.G = {
   get jiangshi() { return jiangshi; },
   get snakeBoss() { return snakeBoss; },
   snakeBossInfo() { return snakeBoss ? snakeBoss.info(enemies) : null; },
+  spawnSnakeBoss() { return spawnSnakeBossNow(); },
+  setSnakePose(name) { return snakeBoss ? snakeBoss.setPose(name) : null; },
+  get horrorBgm() { return audio.getHorrorBgm(); },
+  setHorrorTrack(id) { return audio.setHorrorTrack(id); },
   get hkMonster() { return hkMonster; },
   get mageCombat() { return mageCombat; },
   get huangBow() { return huangBow; },

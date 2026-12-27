@@ -65,3 +65,8 @@ body.touch .touchOnly{display:block}
 .zjskill b{font-weight:bold;color:#ffe9a0}
 
 #hitflash{position:absolute;inset:0;background:rgba(255,255,255,.85);opacity:0;pointer-events:none;transition:opacity .06s}
+
+.horror-bgm-btn{position:absolute;top:14px;right:176px;pointer-events:auto;background:rgba(12,26,28,.78);color:#d8fff0;border:2px solid #4fa896;border-radius:18px;padding:6px 14px;font-size:14px;font-weight:bold;font-family:inherit;cursor:pointer;text-shadow:0 1px 2px #000;box-shadow:0 3px 10px rgba(0,0,0,.45);transition:background .15s,border-color .15s}
+.horror-bgm-btn:hover{background:rgba(24,52,56,.92);border-color:#88ffd8}
+.horror-bgm-btn.boss{background:rgba(52,12,28,.85);border-color:#e05080;color:#ffd4e4}
+@media (max-width: 700px){.horror-bgm-btn{right:132px;top:10px;padding:4px 10px;font-size:12px}}

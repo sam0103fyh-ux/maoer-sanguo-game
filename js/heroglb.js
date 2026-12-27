@@ -1,5 +1,4 @@
-// 黃月英／關銀屏：直接載入用戶上傳嘅 GLB（原比例、貼圖、骨架、蒙皮、原有動畫）
-// 兩個檔都有 Walking 同 Running。冇待機動畫，待機就用模型本身嘅休息姿勢（企定、揸住武器）。
+// 黃月英／關銀屏／魔法師：直接載入用戶上傳嘅 GLB（原比例、貼圖、骨架、蒙皮、原有動畫）
 import * as THREE from 'three';
 import { GLTFLoader } from '../node_modules/three/examples/jsm/loaders/GLTFLoader.js';
 
@@ -9,6 +8,7 @@ export const HERO_GLB = {
   mage: { url: 'assets/heroes/mage.glb', name: '魔法師' },
 };
 export const HERO_GLB_HEIGHT = 2.3; // 同張角一樣高，等比縮放，唔改比例
+const GUAN_ATTACK_CLIPS = ['Attack', 'Left_Slash', 'Thrust_Slash', 'Double_Combo_Attack'];
 
 const cache = new Map();
 function loadGLTF(url) {
@@ -58,7 +58,7 @@ export async function buildHeroGLB(heroId) {
     }
   });
 
-  // 休息姿勢＝待機
+  // 休息姿勢＝待機（關銀屏有 Combat_Stance 會自動改用戰鬥待機）
   const bones = [];
   model.traverse(o => { if (o.isBone) bones.push(o); });
   const idleTracks = [];
@@ -96,14 +96,26 @@ export async function buildHeroGLB(heroId) {
 
   const mixer = new THREE.AnimationMixer(model);
   const actions = {};
+  const guanAttackKeys = [];
   actions.idle = mixer.clipAction(idleClip);
   for (const c of gltf.animations) {
     if (c.name === 'Walking') actions.walk = mixer.clipAction(c);
     else if (c.name === 'Running') actions.run = mixer.clipAction(c);
+    else if (heroId === 'guan' && c.name === 'Combat_Stance') {
+      actions.idle = mixer.clipAction(c);
+    }
+    else if (heroId === 'guan' && GUAN_ATTACK_CLIPS.includes(c.name)) {
+      const ak = 'guanAtk_' + c.name;
+      actions[ak] = mixer.clipAction(c);
+      actions[ak].setLoop(THREE.LoopOnce, 1);
+      actions[ak].clampWhenFinished = true;
+      guanAttackKeys.push(ak);
+    }
     else if (heroId === 'huang' && c.name === 'Archery_Shot_3') { actions.shoot = mixer.clipAction(c); actions.shoot.setLoop(THREE.LoopOnce, 1); actions.shoot.clampWhenFinished = true; }
     else if (heroId === 'mage' && c.name === 'mage_soell_cast') { actions.cast = mixer.clipAction(c); actions.cast.setLoop(THREE.LoopOnce, 1); actions.cast.clampWhenFinished = true; }
     else if (heroId === 'huang' && c.name === 'Run_and_Shoot') { actions.shootRun = mixer.clipAction(c); actions.shootRun.setLoop(THREE.LoopOnce, 1); actions.shootRun.clampWhenFinished = true; }
   }
+  guanAttackKeys.sort((a, b) => GUAN_ATTACK_CLIPS.indexOf(a.slice(8)) - GUAN_ATTACK_CLIPS.indexOf(b.slice(8)));
   actions.idle.play();
 
   g.userData = {
@@ -111,6 +123,7 @@ export async function buildHeroGLB(heroId) {
     state: 'idle', t: 0, flash: 0, height: HERO_GLB_HEIGHT, placeholder: false, built: 'heroglb',
     shadow, mixer, actions, current: 'idle', deathK: 0, scale, rawH,
     clips: gltf.animations.map(c => c.name),
+    guanAttackKeys, guanAttackIdx: 0, guanAttackSeq: 0, guanAtkKey: null, guanAtkRestart: false,
   };
   return g;
 }
@@ -125,11 +138,22 @@ export function animateHeroGLB(hero, dt, state, speed01, ctx) {
   const casting = u.heroId === 'mage' && state === 'attack' && u.actions.cast;
   const shooting = u.heroId === 'huang' && state === 'attack' && P && (P.bowShot || 0) > 0 && u.actions.shoot;
   if (shooting && P.bowShot !== u.bowSeen) { u.bowSeen = P.bowShot; u.shootRestart = true; }
+  // 關銀屏近戰揮關刀：輪流播 Attack / Left_Slash / Thrust_Slash / Double_Combo_Attack
+  const guanAttacking = u.heroId === 'guan' && state === 'attack' && u.guanAttackKeys && u.guanAttackKeys.length > 0;
+  if (guanAttacking && P && (P.attackSeq || 0) !== u.guanAttackSeq) {
+    u.guanAttackSeq = P.attackSeq || 0;
+    u.guanAtkKey = u.guanAttackKeys[u.guanAttackIdx % u.guanAttackKeys.length];
+    u.guanAttackIdx = (u.guanAttackIdx + 1) % u.guanAttackKeys.length;
+    u.guanAtkRestart = true;
+  }
   if (state === 'death' || (P && P.dead)) want = 'death';
   else if (casting) want = 'cast';
   else if (shooting) {
     const sp = Math.hypot(P.vx, P.vz);
     want = (sp > 0.6 && u.actions.shootRun) ? 'shootRun' : 'shoot';
+  }
+  else if (guanAttacking) {
+    want = u.guanAtkKey || u.guanAttackKeys[0];
   }
   else if (state === 'run' || state === 'attack') {
     const sp = P ? Math.hypot(P.vx, P.vz) : speed01 * 11;
@@ -137,15 +161,24 @@ export function animateHeroGLB(hero, dt, state, speed01, ctx) {
   }
   if (!u.actions[want] && want !== 'death') want = 'idle';
   const wantAct = want === 'death' ? 'idle' : want;
-  if (wantAct !== u.current || (u.shootRestart && (wantAct === 'shoot' || wantAct === 'shootRun'))) {
+  const restart = (u.shootRestart && (wantAct === 'shoot' || wantAct === 'shootRun'))
+    || (u.guanAtkRestart && wantAct.startsWith('guanAtk_'));
+  if (wantAct !== u.current || restart) {
     u.shootRestart = false;
+    u.guanAtkRestart = false;
     const prev = u.actions[u.current], next = u.actions[wantAct];
     if (next) {
       next.reset(); next.enabled = true; next.setEffectiveWeight(1);
-      if (prev && prev !== next) next.crossFadeFrom(prev, 0.18, false);
+      const fade = wantAct.startsWith('guanAtk_') ? 0.10 : 0.18;
+      if (prev && prev !== next) next.crossFadeFrom(prev, fade, false);
       next.play();
       u.current = wantAct;
     }
+  }
+  if (u.current.startsWith('guanAtk_') && u.actions[u.current]) {
+    u.actions[u.current].timeScale = 1.45;
+  } else if (u.current === 'idle' && u.heroId === 'guan' && u.actions.idle) {
+    u.actions.idle.timeScale = 0.85;
   }
   if (P) {
     const sp = Math.hypot(P.vx, P.vz);

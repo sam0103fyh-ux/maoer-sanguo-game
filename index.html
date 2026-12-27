@@ -6,10 +6,10 @@
 <title>貓耳三國</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="front.css">
+<link rel="stylesheet" href="front-pixel.css">
 </head>
 <body>
-<div id="frontRoot"><div class="front" id="coverScreen"><div class="cvStage"><img class="cvFill cvArtP" src="assets/front/cover-ref.webp" alt="" draggable="false" aria-hidden="true"><img class="cvFill cvArtL" src="assets/front/cover-landscape.webp" alt="" draggable="false" aria-hidden="true"><img class="cvBg cvArtP" src="assets/front/cover-ref.webp" alt="" draggable="false"><img class="cvBg cvArtL" src="assets/front/cover-landscape.webp" alt="" draggable="false"><div class="cvTitle">貓耳三國</div><button class="cvBtn cvSelect" id="cvSelectBtn" type="button">揀角色</button><button class="cvBtn cvStart" id="cvStartBtn" type="button">開始</button></div></div></div>
+<div id="frontRoot"><div class="pxScreen" id="coverScreen"><img class="cvBgImg cvBgP" src="assets/front/pixel/cover-portrait.png" alt="" draggable="false"><img class="cvBgImg cvBgL" src="assets/front/pixel/cover-landscape.png" alt="" draggable="false"><div class="cvVignette"></div><div class="cvHeader"><div class="cvTitlePlaque">貓耳三國</div><div class="cvSubPlaque">暗黑三國像素生存</div></div><div class="cvDock"><button class="pxGreenBtn" id="cvStartBtn" type="button"><span class="pxGreenTri">▶</span><span>開始遊戲</span></button><div class="cvSubBtns"><button class="pxBtn cvSubBtn charBtn" id="cvSelectBtn" type="button">選擇角色</button><button class="pxBtn cvSubBtn equipBtn" id="cvEquipBtn" type="button">裝備選擇</button></div></div></div></div>
 <script>if (new URLSearchParams(location.search).get('autostart') === '1') { var r = document.getElementById('frontRoot'); if (r) r.style.display = 'none'; }</script>
 <canvas id="game"></canvas>
 <div id="ui"></div>
