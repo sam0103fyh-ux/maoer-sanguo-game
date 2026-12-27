@@ -32,7 +32,9 @@ export function createHuangBow(ctx) {
   const log = [];
   const statsCount = { shots: 0, hits: 0, maxHitDist: 0 };
   let cd = 0.6;
-  const RANGE = 30;
+  const RANGE = 15; // 開局攻擊距離由 30 米減半到 15 米
+  const reach = () => (stats.area || 1) * (stats.attackRange || 1);
+  const FAN_STEP = 0.21; // 每支箭相隔約 12 度，以瞄準方向為中心左右對稱散開
   const SPEED = 30;
   const RELEASE_DELAY = 0.22; // 配合 Archery_Shot_3 拉弓
 
@@ -58,22 +60,23 @@ export function createHuangBow(ctx) {
     const sx = P.x + Math.sin(P.facing) * 0.7, sy = P.y + 1.45, sz = P.z + Math.cos(P.facing) * 0.7;
     m.position.set(sx, sy, sz);
     scene.add(m);
-    let tx = target && target.alive ? target.x : sx + Math.sin(P.facing) * RANGE;
-    let tz = target && target.alive ? target.z : sz + Math.cos(P.facing) * RANGE;
+    const shotRange = RANGE * reach();
+    let tx = target && target.alive ? target.x : sx + Math.sin(P.facing) * shotRange;
+    let tz = target && target.alive ? target.z : sz + Math.cos(P.facing) * shotRange;
     if (angOff) {
       // 多支箭：以目標方向為中心左右散開
       const d = Math.hypot(tx - sx, tz - sz) || RANGE;
       const a = Math.atan2(tx - sx, tz - sz) + angOff;
       tx = sx + Math.sin(a) * d; tz = sz + Math.cos(a) * d;
     }
-    arrows.push({ m, target, spread: !!angOff, x: sx, y: sy, z: sz, tx, ty: (target ? target.y : P.y) + 1.0, tz, life: 2.2, ox: P.x, oz: P.z, hit: new Set() });
+    arrows.push({ m, target, spread: !!angOff, dir: Math.atan2(tx - sx, tz - sz), travel: Math.max(shotRange, Math.hypot(tx - sx, tz - sz)), x: sx, y: sy, z: sz, tx, ty: (target ? target.y : P.y) + 1.0, tz, life: 2.2, ox: P.x, oz: P.z, hit: new Set() });
     statsCount.shots++;
     log.push({ t: performance.now(), kind: 'release', x: sx, z: sz });
     if (audio && audio.sfx) audio.sfx('shoot');
   }
 
   function fire() {
-    const target = nearest(RANGE * (stats.area || 1));
+    const target = nearest(RANGE * reach());
     if (!target) return false;
     const aim = Math.atan2(target.x - P.x, target.z - P.z);
     P.facing = aim;
@@ -81,7 +84,7 @@ export function createHuangBow(ctx) {
     P.attackT = 0.66;
     P.bowShot = (P.bowShot || 0) + 1;
     const n = arrowCount();
-    for (let i = 0; i < n; i++) pending.push({ t: RELEASE_DELAY + i * 0.06, target, off: (i - (n - 1) / 2) * 0.14 });
+    for (let i = 0; i < n; i++) pending.push({ t: RELEASE_DELAY + i * 0.02, target, off: (i - (n - 1) / 2) * FAN_STEP });
     return true;
   }
 
@@ -102,7 +105,10 @@ export function createHuangBow(ctx) {
     for (let i = arrows.length - 1; i >= 0; i--) {
       const a = arrows[i];
       a.life -= dt;
-      if (a.target && a.target.alive) { a.tx = a.target.x; a.ty = a.target.y + 1.0; a.tz = a.target.z; }
+      if (a.spread) {
+        // 擴散箭：沿自己嘅扇形方向直飛，唔會再追返目標變成一條直線
+        a.tx = a.m.position.x + Math.sin(a.dir) * 5; a.tz = a.m.position.z + Math.cos(a.dir) * 5;
+      } else if (a.target && a.target.alive) { a.tx = a.target.x; a.ty = a.target.y + 1.0; a.tz = a.target.z; }
       const dx = a.tx - a.m.position.x, dy = a.ty - a.m.position.y, dz = a.tz - a.m.position.z;
       const dist = Math.hypot(dx, dy, dz) || 1;
       const step = Math.min(dist, SPEED * dt);
@@ -110,11 +116,11 @@ export function createHuangBow(ctx) {
       a.m.position.y += dy / dist * step;
       a.m.position.z += dz / dist * step;
       a.m.lookAt(a.m.position.x + dx, a.m.position.y + dy, a.m.position.z + dz);
-      let gone = a.life <= 0 || (dist < 0.35 && !(a.target && a.target.alive));
+      let gone = a.life <= 0 || (dist < 0.35 && (a.spread || !(a.target && a.target.alive))) || (a.spread && Math.hypot(a.m.position.x - a.ox, a.m.position.z - a.oz) > a.travel + 2);
       for (const e of enemies) {
         if (!e.alive || a.hit.has(e)) continue;
         const T = ENEMY_TYPES[e.type];
-        const rr = 0.55 * (stats.area || 1) + (T ? T.r * (e.scale || 1) : 0.5);
+        const rr = 0.55 * reach() + (T ? T.r * (e.scale || 1) : 0.5);
         if (Math.hypot(e.x - a.m.position.x, e.z - a.m.position.z) < rr && Math.abs((e.y + 0.9) - a.m.position.y) < 2.6) {
           const kx = e.x - P.x, kz = e.z - P.z, kd = Math.hypot(kx, kz) || 1;
           damageEnemy(e, dmg, kx / kd * 3, kz / kd * 3);

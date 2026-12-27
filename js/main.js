@@ -361,8 +361,10 @@ let stats_fell = 0;
 // ================= 屬性、武器、被動 =================
 const stats = {
   maxHp: 100, armor: 0, speed: 1, luck: 0, magnet: 4.5, regen: 0, crit: 0.05, critMul: 2,
-  area: 1, damage: 1, cooldown: 1, projSpeed: 1, duration: 1, xpMul: 1,
+  area: 1, damage: 1, cooldown: 1, projSpeed: 1, duration: 1, xpMul: 1, attackRange: 1,
 };
+// 攻擊距離：所有武器同防禦技能嘅距離／半徑倍率（範圍 × 攻擊距離）
+const reachMul = () => (stats.area || 1) * (stats.attackRange || 1);
 const WEAPONS = {
   lantern:  { name: '桃木劍弧',   desc: '揮桃木劍掃出闊弧，弧內敵人落藍白雷', max: 6, kind: 'weapon' },
   orbit:    { name: '綠色火焰',   desc: '綠色火焰繞身旋轉，碰到嘅敵人受傷', max: 6, kind: 'weapon' },
@@ -392,6 +394,7 @@ const PASSIVES = {
   area:     { name: '範圍', desc: '武器範圍 +12%', max: 5 },
   might:    { name: '力量', desc: '所有傷害 +12%', max: 5 },
   haste:    { name: '急速', desc: '武器冷卻 -8%', max: 5 },
+  attackRange: { name: '攻擊距離', desc: '全武器與防禦範圍 +20%', max: 5 },
 };
 const owned = { weapons: { lantern: 1 }, passives: {}, evolved: {} };
 
@@ -412,6 +415,7 @@ function recomputeStats() {
   stats.regen = 0.4 * (p.regen || 0);
   stats.crit = 0.05 + 0.06 * (p.crit || 0);
   stats.area = 1 + 0.12 * (p.area || 0);
+  stats.attackRange = 1 + 0.20 * (p.attackRange || 0);
   stats.damage = hb.dmg * (1 + 0.12 * (p.might || 0));
   stats.cooldown = Math.pow(0.92, p.haste || 0);
   P.maxHp = stats.maxHp;
@@ -1394,7 +1398,7 @@ function updateSharedChain(dt) {
   const hit = new Set();
   const jumps = 2 + lv + (evo ? 5 : 0);
   for (let j = 0; j < jumps; j++) {
-    const t = nearestEnemy(from.x, from.z, (j === 0 ? 24 : 10) * stats.area, hit);
+    const t = nearestEnemy(from.x, from.z, (j === 0 ? 24 : 10) * reachMul(), hit);
     if (!t) break;
     hit.add(t);
     lightning.add(from.x, from.y, from.z, t.x, t.y + 1, t.z);
@@ -1412,7 +1416,7 @@ function updateWeapons(dt) {
     if (!huangBow) huangBow = createHuangBow({ scene, world, P, enemies, ENEMY_TYPES, damageEnemy, particles, audio, stats, owned, hero });
     huangBow.update(dt);
   }
-  if (mageActive() && !mageCombat) { mageCombat = createMageCombat({ scene, world, P, enemies, damageEnemy, stats, hero }); mageCombat.ready.then(r => { window.__mageFxLoad = r; }); }
+  if (mageActive() && !mageCombat) { mageCombat = createMageCombat({ scene, world, P, enemies, damageEnemy, stats, hero, owned }); mageCombat.ready.then(r => { window.__mageFxLoad = r; }); }
   if (mageCombat) mageCombat.update(dt);
   updateSkillHud();
   updateSharedChain(dt);
@@ -1447,7 +1451,7 @@ function updateWeapons(dt) {
       const hit = new Set();
       const jumps = 2 + lv + (evo ? 5 : 0);
       for (let j = 0; j < jumps; j++) {
-        const t = nearestEnemy(from.x, from.z, (j === 0 ? 24 : 10) * stats.area, hit);
+        const t = nearestEnemy(from.x, from.z, (j === 0 ? 24 : 10) * reachMul(), hit);
         if (!t) break;
         hit.add(t);
         lightning.add(from.x, from.y, from.z, t.x, t.y + 1, t.z);
@@ -1801,12 +1805,14 @@ function ownedListHTML() {
     let nm = owned.evolved[k] ? EVOLVED[k].name : WEAPONS[k].name;
     if (k === 'lantern' && huangBowActive()) nm = owned.evolved[k] ? '連珠箭雨' : '射箭';
     if (k === 'lantern' && guanBladeActive()) nm = '關刀';
-    // 魔法師起始武器係五招魔法，唔顯示共用嘅桃木劍弧
-    if (k === 'lantern' && mageActive()) continue;
+    if (k === 'lantern' && mageActive()) nm = '幽火彈';
+    if (k === 'orbit') nm = owned.evolved[k] ? '黃符法輪' : '綠色火焰';
+    if (k === 'lantern' && mageActive()) continue; // 下面魔法列表已顯示幽火彈
     let src = 'assets/icons/' + (owned.evolved[k] ? 'evo_' + k : k) + '.png';
     if (k === 'orbit') src = 'assets/hud-icons/greenflame.png';
     if (k === 'lantern' && huangBowActive()) src = 'assets/hud-icons/bow.png';
     if (k === 'lantern' && guanBladeActive()) src = 'assets/hud-icons/guandao.png';
+    if (k === 'lantern' && mageActive()) src = 'assets/hud-icons/ghostbolt.png';
     h += `<div class="slot ${owned.evolved[k] ? 'evo' : ''}">${hudIcon(src, nm, owned.weapons[k])}</div>`;
   }
   for (const k in owned.passives) h += `<div class="slot">${hudIcon('assets/icons/' + k + '.png', PASSIVES[k].name, owned.passives[k])}</div>`;
@@ -1845,31 +1851,45 @@ function gameOver(win) {
 
 // ---------- 升級選擇 ----------
 let currentChoices = [];
-function buildChoices(n = 3) {
+function skillAllowed(k) {
+  // 已擁有（包括裝備欄裝咗嘅綠色火焰／符）一律可以升級；未擁有就跟角色原本規則，
+  // 但綠色火焰（orbit）同扇形符陣（nova）四個角色都有得揀。
+  if ((owned.weapons[k] || 0) > 0) return true;
+  if (k === 'chain' || k === 'orbit' || k === 'nova') return true;
+  if (mageActive()) return k === 'lantern'; // 魔法師：幽火彈
+  if (huangBowActive() || guanBladeActive()) return k === 'lantern';
+  return true;
+}
+function skillLabel(k) {
+  if (k === 'lantern' && huangBowActive()) return { name: '射箭', desc: '每次射箭多一支，射得更快，每升一級加強' };
+  if (k === 'lantern' && guanBladeActive()) return { name: '關刀', desc: WEAPONS[k].desc };
+  if (k === 'lantern' && mageActive()) return { name: '幽火彈', desc: '每次多射一發幽火彈，多發時扇形擴散射出' };
+  if (k === 'orbit') return { name: '綠色火焰', desc: '繞身保護嘅綠色火焰多一團，保護半徑更大；同時多一張飛行黃符，扇形擴散射出' };
+  if (k === 'nova') return { name: WEAPONS[k].name, desc: '向前扇形擲出更多黃符，範圍更大' };
+  return { name: WEAPONS[k].name, desc: WEAPONS[k].desc };
+}
+function buildChoicePool() {
   const pool = [];
   const wcount = Object.keys(owned.weapons).length;
   for (const k in WEAPONS) {
     const lv = owned.weapons[k] || 0;
     if (lv >= WEAPONS[k].max) continue;
     if (lv === 0 && wcount >= 6) continue;
-    // 共用招：連鎖電弧。其餘武器跟角色。
-    if (k !== 'chain') {
-      if (huangBowActive() && k !== 'lantern') continue;
-      if (guanBladeActive() && k !== 'lantern') continue;
-      if (mageActive()) continue;
-    }
-    if (huangBowActive() && k === 'lantern') { pool.push({ kind: 'weapon', key: k, name: '射箭', desc: '每次射箭多一支，射得更快，每升一級加強', lv, isNew: false }); continue; }
-    if (guanBladeActive() && k === 'lantern') { pool.push({ kind: 'weapon', key: k, name: '關刀', desc: WEAPONS[k].desc, lv, isNew: lv === 0 }); continue; }
-    pool.push({ kind: 'weapon', key: k, name: WEAPONS[k].name, desc: WEAPONS[k].desc, lv, isNew: lv === 0 });
+    if (!skillAllowed(k)) continue;
+    const lab = skillLabel(k);
+    pool.push({ kind: 'weapon', key: k, name: lab.name, desc: lab.desc, lv, isNew: lv === 0 });
   }
   for (const k in PASSIVES) {
     const lv = owned.passives[k] || 0;
     if (lv >= PASSIVES[k].max) continue;
     pool.push({ kind: 'passive', key: k, name: PASSIVES[k].name, desc: PASSIVES[k].desc, lv, isNew: lv === 0 });
   }
-  // 進化選項
-  for (const k in owned.weapons) if (!(mageActive() && k !== 'chain') && !(huangBowActive() && k !== 'lantern' && k !== 'chain') && !(guanBladeActive() && k !== 'lantern' && k !== 'chain') && !owned.evolved[k] && owned.weapons[k] >= 6 && (owned.passives[EVOLVED[k].need] || 0) >= 1) pool.push({ kind: 'evolve', key: k, name: (huangBowActive() && k === 'lantern') ? '連珠箭雨' : EVOLVED[k].name, desc: `${(huangBowActive() && k === 'lantern') ? '射箭' : WEAPONS[k].name} 進化！`, lv: 6 });
-  const luckBonus = stats.luck;
+  // 進化選項：已擁有嘅武器先可以進化
+  for (const k in owned.weapons) if (owned.weapons[k] > 0 && !(mageActive() && k === 'lantern') && !owned.evolved[k] && owned.weapons[k] >= 6 && (owned.passives[EVOLVED[k].need] || 0) >= 1) pool.push({ kind: 'evolve', key: k, name: (huangBowActive() && k === 'lantern') ? '連珠箭雨' : EVOLVED[k].name, desc: `${(huangBowActive() && k === 'lantern') ? '射箭' : WEAPONS[k].name} 進化！`, lv: 6 });
+  return pool;
+}
+function buildChoices(n = 3) {
+  const pool = buildChoicePool();
   const out = [];
   while (out.length < n && pool.length) {
     const i = Math.floor(Math.random() * pool.length);
@@ -1890,7 +1910,7 @@ function showLevelUp() {
   state = 'levelup';
   currentChoices = buildChoices(3 + (stats.luck >= 0.3 && Math.random() < 0.5 ? 1 : 0));
   audio.sfx('level');
-  overlay.innerHTML = `<div class="overlay"><h2>升級！等級 ${P.level}</h2><div class="cards">${currentChoices.map((c, i) => `<div class="card ${c.isNew ? 'new' : ''} ${c.kind === 'evolve' ? 'evolve' : ''}" data-i="${i}"><div class="ic"><img class="pixicon" src="${c.key === 'orbit' ? 'assets/hud-icons/greenflame.png' : (c.key === 'lantern' && huangBowActive() ? 'assets/hud-icons/bow.png' : (c.key === 'lantern' && guanBladeActive() ? 'assets/hud-icons/guandao.png' : 'assets/icons/' + (c.kind === 'evolve' ? 'evo_' : '') + (c.key || 'heal') + '.png'))}" alt="" draggable="false"></div><div class="nm">${c.name}</div><div class="ds">${c.desc}</div><div class="lv">${c.kind === 'evolve' ? '進化' : c.isNew ? '新！' : '等級 ' + (c.lv + 1)}</div><div class="lv">[${i + 1}]</div></div>`).join('')}</div></div>`;
+  overlay.innerHTML = `<div class="overlay"><h2>升級！等級 ${P.level}</h2><div class="cards">${currentChoices.map((c, i) => `<div class="card ${c.isNew ? 'new' : ''} ${c.kind === 'evolve' ? 'evolve' : ''}" data-i="${i}"><div class="ic"><img class="pixicon" src="${c.key === 'orbit' ? 'assets/hud-icons/greenflame.png' : (c.key === 'lantern' && mageActive() ? 'assets/hud-icons/ghostbolt.png' : (c.key === 'lantern' && huangBowActive() ? 'assets/hud-icons/bow.png' : (c.key === 'lantern' && guanBladeActive() ? 'assets/hud-icons/guandao.png' : 'assets/icons/' + (c.kind === 'evolve' ? 'evo_' : '') + (c.key || 'heal') + '.png')))}" alt="" draggable="false"></div><div class="nm">${c.name}</div><div class="ds">${c.desc}</div><div class="lv">${c.kind === 'evolve' ? '進化' : c.isNew ? '新！' : '等級 ' + (c.lv + 1)}</div><div class="lv">[${i + 1}]</div></div>`).join('')}</div></div>`;
   overlay.querySelectorAll('.card').forEach(el => el.onclick = () => chooseUpgrade(+el.dataset.i));
 }
 function chooseUpgrade(i) {
@@ -2110,11 +2130,11 @@ const attackRangeCircle = (() => {
 })();
 function primaryAttackRange() {
   const id = hero.userData && hero.userData.heroId;
-  const area = stats.area || 1;
-  // huangbow.js: nearest(RANGE * stats.area), RANGE = 30
-  if (id === 'huang') return 30 * area;
-  // magecombat.js: ghostbolt nearest 30 * stats.area
-  if (id === 'mage') return 30 * area;
+  const area = reachMul();
+  // huangbow.js: nearest(RANGE * reach), RANGE = 15（開局由 30 減半）
+  if (id === 'huang') return 15 * area;
+  // magecombat.js: ghostbolt nearest 15 * reach（開局由 30 減半）
+  if (id === 'mage') return 15 * area;
   // zjcombat.js basicAttack (zhangjiao and guan)
   const lv = Math.max(1, owned.weapons.lantern || 0);
   const strong = Math.max(0, lv - 1) + (owned.weapons.blade || 0);

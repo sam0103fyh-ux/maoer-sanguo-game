@@ -35,6 +35,13 @@ function makeTemplate(scene) {
 
 export function createMageCombat(ctx) {
   const { scene, P, enemies, damageEnemy, stats, hero } = ctx;
+  const owned = ctx.owned || { weapons: {} };
+  // 攻擊距離：範圍 × 攻擊距離；開局索敵距離由 30 米減半到 15 米
+  const reach = () => (stats.area || 1) * (stats.attackRange || 1);
+  const FAN_STEP = 0.21;
+  // 幽火彈數量跟「幽火彈」升級（owned.weapons.lantern）
+  const boltCount = () => Math.max(1, Math.min(6, owned.weapons.lantern || 1));
+  const boltLevel = () => Math.max(1, owned.weapons.lantern || 1);
   const loader = new GLTFLoader();
   const templates = {};
   const pools = { ghostbolt: [], vortex: [], frost: [], sigil: [] };
@@ -94,43 +101,53 @@ export function createMageCombat(ctx) {
   function groundY(x, z) { return ctx.world.groundAt(x, z, 100); }
 
   function castGhostbolt() {
-    const t = nearest(P.x, P.z, 30 * stats.area);
+    const t = nearest(P.x, P.z, 15 * reach());
     if (!t || !templates.ghostbolt) return false;
-    const m = acquire('ghostbolt', 1.6 * (stats.area || 1));
-    m.position.set(P.x, P.y + 1.3, P.z);
-    const dx = t.x - P.x, dz = t.z - P.z, d = Math.hypot(dx, dz) || 1;
-    bolts.push({ kind: 'ghostbolt', m, x: P.x, z: P.z, y: P.y + 1.3, dx: dx / d, dz: dz / d, speed: 18, life: 2.2, dmg: 12, r: 0.9 * (stats.area || 1), hit: new Set() });
+    const dx = t.x - P.x, dz = t.z - P.z;
+    const aim = Math.atan2(dx, dz);
+    const n = boltCount();
+    const lv = boltLevel();
+    for (let i = 0; i < n; i++) {
+      const a = aim + (i - (n - 1) / 2) * FAN_STEP;
+      const m = acquire('ghostbolt', 1.6 * (stats.area || 1));
+      m.position.set(P.x, P.y + 1.3, P.z);
+      bolts.push({ kind: 'ghostbolt', m, x: P.x, z: P.z, y: P.y + 1.3, dx: Math.sin(a), dz: Math.cos(a), speed: 18, life: 2.2, dmg: 12 + (lv - 1) * 2, r: 0.9 * reach(), hit: new Set() });
+    }
     casts.ghostbolt++;
     P.attackT = 0.4;
     return true;
   }
   function castFrost() {
-    const t = nearest(P.x, P.z, 28 * stats.area);
+    const t = nearest(P.x, P.z, 14 * reach());
     if (!t || !templates.frost) return false;
-    const m = acquire('frost', 1.4 * (stats.area || 1));
-    m.position.set(P.x, P.y + 1.3, P.z);
-    const dx = t.x - P.x, dz = t.z - P.z, d = Math.hypot(dx, dz) || 1;
-    bolts.push({ kind: 'frost', m, x: P.x, z: P.z, y: P.y + 1.3, dx: dx / d, dz: dz / d, speed: 15, life: 2.4, dmg: 9, r: 0.9 * (stats.area || 1), hit: new Set(), tx: t.x, tz: t.z });
+    const aim = Math.atan2(t.x - P.x, t.z - P.z);
+    const n = boltCount();
+    for (let i = 0; i < n; i++) {
+      const a = aim + (i - (n - 1) / 2) * FAN_STEP;
+      const m = acquire('frost', 1.4 * (stats.area || 1));
+      m.position.set(P.x, P.y + 1.3, P.z);
+      bolts.push({ kind: 'frost', m, x: P.x, z: P.z, y: P.y + 1.3, dx: Math.sin(a), dz: Math.cos(a), speed: 15, life: 2.4, dmg: 9, r: 0.9 * reach(), hit: new Set(), tx: t.x, tz: t.z });
+    }
     casts.frost++;
     P.attackT = 0.4;
     return true;
   }
   function castVortex() {
-    const t = nearest(P.x, P.z, 22 * stats.area);
+    const t = nearest(P.x, P.z, 11 * reach());
     if (!t || !templates.vortex) return false;
-    const m = acquire('vortex', 5.5 * stats.area);
+    const m = acquire('vortex', 5.5 * reach());
     const gy = groundY(t.x, t.z);
     m.position.set(t.x, (gy > -5 ? gy : t.y) + 2.2, t.z);
-    zones.push({ kind: 'vortex', m, x: t.x, z: t.z, r: 3.2 * stats.area, life: 3.2, max: 3.2, tick: 0, dmg: 5 });
+    zones.push({ kind: 'vortex', m, x: t.x, z: t.z, r: 3.2 * reach(), life: 3.2, max: 3.2, tick: 0, dmg: 5 });
     casts.vortex++;
     return true;
   }
   function castSigil() {
     if (!templates.sigil) return false;
-    const baseScale = 7 * stats.area;
+    const baseScale = 7 * reach();
     const m = acquire('sigil', baseScale * 0.6);
     m.position.set(P.x, P.y + 1.2, P.z);
-    const r = 5.5 * stats.area;
+    const r = 5.5 * reach();
     const r2 = r * r;
     for (let i = 0; i < enemies.length; i++) {
       const e = enemies[i];
@@ -149,7 +166,7 @@ export function createMageCombat(ctx) {
   }
   function castSoulLamp() {
     // 魂燈：喺身邊放一盞魂燈，範圍內敵人持續受傷。未有合適特效模型，所以冇畫面。
-    zones.push({ kind: 'soulLamp', m: null, x: P.x, z: P.z, r: 4.2 * stats.area, life: 5, max: 5, tick: 0, dmg: 4 });
+    zones.push({ kind: 'soulLamp', m: null, x: P.x, z: P.z, r: 4.2 * reach(), life: 5, max: 5, tick: 0, dmg: 4 });
     casts.soulLamp++;
     return true;
   }
@@ -181,7 +198,7 @@ export function createMageCombat(ctx) {
         if (dx * dx + dz * dz < rr * rr) {
           b.hit.add(e);
           if (b.kind === 'frost') {
-            const R = 2.6 * stats.area, R2 = R * R;
+            const R = 2.6 * reach(), R2 = R * R;
             for (let oi = 0; oi < enemies.length; oi++) {
               const o = enemies[oi];
               if (!o.alive) continue;

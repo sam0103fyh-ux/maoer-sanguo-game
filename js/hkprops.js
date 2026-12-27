@@ -32,25 +32,25 @@ const PLACEMENTS = [
   { id: 4, i: 56, j: 72, rot: Math.PI / 2, target: 24, axis: 'len', solid: 3.4 },
 
   // 西面舊唐樓、住宅、高樓
-  { id: 2, i: 15, j: 81, rot: 0.35, target: 16, axis: 'h', solid: 6 },
+  { id: 2, i: 15, j: 86, rot: 0.35, target: 16, axis: 'h', solid: 6 },
   { id: 2, i: 38, j: 77, rot: -0.55, target: 15, axis: 'h', solid: 6 },
   { id: 11, i: 13, j: 68, rot: 0.28, target: 28, axis: 'h', solid: 7 },
   { id: 5, i: 33, j: 65, rot: 0.62, target: 26, axis: 'h', solid: 6 },
   { id: 3, i: 14, j: 46, rot: -0.32, target: 34, axis: 'h', solid: 6 },
   { id: 11, i: 36, j: 43, rot: 0.48, target: 26, axis: 'h', solid: 7 },
   { id: 2, i: 20, j: 26, rot: 0.4, target: 16, axis: 'h', solid: 6 },
-  { id: 5, i: 32, j: 21, rot: -0.5, target: 24, axis: 'h', solid: 6 },
+  { id: 5, i: 32, j: 27, rot: -0.5, target: 24, axis: 'h', solid: 6 },
   { id: 3, i: 24, j: 13, rot: 0.22, target: 36, axis: 'h', solid: 6 },
 
   // 東面
-  { id: 11, i: 76, j: 78, rot: -0.36, target: 26, axis: 'h', solid: 7 },
+  { id: 11, i: 74, j: 84, rot: -0.36, target: 26, axis: 'h', solid: 7 },
   { id: 2, i: 96, j: 81, rot: 0.5, target: 16, axis: 'h', solid: 6 },
-  { id: 5, i: 72, j: 64, rot: 0.44, target: 26, axis: 'h', solid: 6 },
-  { id: 3, i: 95, j: 68, rot: -0.4, target: 32, axis: 'h', solid: 6 },
+  { id: 5, i: 66, j: 58, rot: 0.44, target: 26, axis: 'h', solid: 6 },
+  { id: 3, i: 101, j: 68, rot: -0.4, target: 32, axis: 'h', solid: 6 },
   { id: 11, i: 78, j: 47, rot: -0.25, target: 28, axis: 'h', solid: 7 },
-  { id: 2, i: 92, j: 42, rot: 0.33, target: 15, axis: 'h', solid: 6 },
-  { id: 3, i: 80, j: 25, rot: 0.3, target: 36, axis: 'h', solid: 6 },
-  { id: 5, i: 96, j: 20, rot: -0.18, target: 24, axis: 'h', solid: 6 },
+  { id: 2, i: 92, j: 36, rot: 0.33, target: 15, axis: 'h', solid: 6 },
+  { id: 3, i: 80, j: 19, rot: 0.3, target: 36, axis: 'h', solid: 6 },
+  { id: 5, i: 103, j: 20, rot: -0.18, target: 24, axis: 'h', solid: 6 },
   { id: 11, i: 84, j: 11, rot: 0.46, target: 30, axis: 'h', solid: 7 },
 
   // 山谷兩邊
@@ -168,7 +168,7 @@ const RED = 0xffb0a0, YEL = 0xffe2a0, TEAL = 0xa8e0d8, GRN = 0xb8e0a8, ORG = 0xf
 // 南灣空地：樓、車、樹、燈
 const southB = [
   [2, 10, 97, 0.2, 15, RED], [3, 12, 104, -0.3, 30, TEAL], [5, 27, 104, 0.4, 22, GRN], [11, 8, 90, 0.1, 24, YEL],
-  [2, 40, 97, -0.2, 14, ORG], [11, 48, 106, 0.3, 24, TEAL], [3, 60, 98, 0.15, 28, RED], [5, 70, 106, -0.4, 22, YEL],
+  [2, 40, 97, -0.2, 14, ORG], [11, 52, 106, 0.3, 24, TEAL], [3, 60, 98, 0.15, 28, RED], [5, 70, 106, -0.4, 22, YEL],
   [2, 76, 96, 0.5, 15, TEAL], [11, 100, 97, -0.2, 26, ORG], [3, 102, 105, 0.25, 30, GRN], [5, 92, 106, 0.1, 20, RED],
   [2, 56, 106, 0.3, 14, YEL], [11, 34, 100, -0.15, 22, RED],
 ];
@@ -182,10 +182,10 @@ const sideB = [
 for (const [id, i, j, rot, target, tint] of sideB) put(id, i, j, rot, target, 6, tint);
 // 街巷兩邊補樓
 const midB = [
-  [2, 20, 66, 0.3, 13, TEAL], [5, 40, 60, -0.3, 20, RED], [2, 42, 70, 0.6, 12, YEL], [11, 20, 46, 0.2, 22, ORG],
-  [2, 38, 46, -0.4, 13, GRN], [5, 24, 20, 0.5, 18, TEAL], [2, 36, 14, 0.2, 12, RED],
-  [2, 90, 66, -0.3, 13, ORG], [5, 70, 56, 0.3, 20, YEL], [2, 70, 70, -0.6, 12, TEAL], [11, 90, 46, -0.2, 22, RED],
-  [2, 74, 46, 0.4, 13, GRN], [5, 86, 24, -0.5, 18, ORG], [2, 76, 14, -0.2, 12, TEAL],
+  [2, 20, 66, 0.3, 13, TEAL], [5, 40, 60, -0.3, 20, RED], [2, 42, 78, 0.6, 12, YEL], [11, 20, 46, 0.2, 22, ORG],
+  [2, 38, 46, -0.4, 13, GRN], [5, 21, 24, 0.5, 18, TEAL], [2, 36, 14, 0.2, 12, RED],
+  [2, 90, 66, -0.3, 13, ORG], [5, 70, 56, 0.3, 20, YEL], [2, 70, 76, -0.6, 12, TEAL], [11, 97, 46, -0.2, 22, RED],
+  [2, 74, 46, 0.4, 13, GRN], [5, 87, 20, -0.5, 18, ORG], [2, 76, 14, -0.2, 12, TEAL],
 ];
 for (const [id, i, j, rot, target, tint] of midB) put(id, i, j, rot, target, id === 2 ? 5 : 6, tint);
 
@@ -271,6 +271,7 @@ export async function buildHongKongProps(scene, world) {
   }));
 
   const placed = [];
+  const ironStairs = [];
   let sceneTris = 0;
   // 按模型 id + 3x3 空間分區分組，用 InstancedMesh 並開啟視錐剔除（只繪製鏡頭睇到嘅區域，零畫質損失）
   const byBucket = new Map();
@@ -345,8 +346,12 @@ export async function buildHongKongProps(scene, world) {
       }
       sceneTris += tris;
       placed.push({ id: p.id, name: FILES[p.id].name, i: p.i, j: p.j, x, z, ground, scale: Number(scale.toFixed(3)), tris });
-      if (p.solid && world.colliders) {
+      // 鐵樓梯（id 17）唔再係實心障礙，改做可以行上去嘅樓梯
+      if (p.solid && p.id !== 17 && world.colliders) {
         world.colliders.push({ x, z, r: p.solid, base: ground, top: ground + Math.max(2, p.target) });
+      }
+      if (p.id === 17 && canInstance) {
+        ironStairs.push({ p, idx, ims: instMeshes, meshes });
       }
     }
     if (canInstance) {
@@ -359,6 +364,8 @@ export async function buildHongKongProps(scene, world) {
       }
     }
   }
+
+  buildIronStairSurfaces(ironStairs, world);
 
   const extra = addRuinedDetails(group, world);
   sceneTris += extra.tris;
@@ -490,7 +497,7 @@ function addRuinedDetails(group, world) {
   };
   cluster(18, 88, 6);
   cluster(70, 89, 6);
-  cluster(44, 68, 3);
+  cluster(44, 74, 3);
   cluster(64, 46, 3);
   cluster(28, 100, 3);
   cluster(78, 102, 3);
@@ -613,4 +620,57 @@ function mergeGeometries(geos) {
   out.setAttribute('color', new THREE.BufferAttribute(col, 3));
   out.setIndex(new THREE.BufferAttribute(idx, 1));
   return out;
+}
+
+// 鐵樓梯可行走面：將每座鐵樓梯模型嘅向上表面烘焙成高度圖，玩家行到上面就企喺梯級／平台高度
+function buildIronStairSurfaces(list, world) {
+  const surfaces = [];
+  const STEP = 0.25;
+  const m = new THREE.Matrix4();
+  for (const it of list) {
+    const tris = [];
+    it.meshes.forEach((mesh, mi) => {
+    it.ims[mi].getMatrixAt(it.idx, m);
+      const g = mesh.geometry;
+      const pos = g.attributes.position;
+      const idx = g.index;
+      const n = idx ? idx.count : pos.count;
+      const mm = m; // instance matrix 已經係世界變換
+      for (let k = 0; k < n; k += 3) {
+        const t = [];
+        for (let q = 0; q < 3; q++) {
+          const vi = idx ? idx.getX(k + q) : k + q;
+          t.push(new THREE.Vector3(pos.getX(vi), pos.getY(vi), pos.getZ(vi)).applyMatrix4(mm));
+        }
+        const nrm = new THREE.Vector3().subVectors(t[1], t[0]).cross(new THREE.Vector3().subVectors(t[2], t[0]));
+        if (Math.abs(nrm.y) < 0.45 * nrm.length()) continue;
+        tris.push(t);
+      }
+    });
+    if (!tris.length) continue;
+    const box = new THREE.Box3();
+    tris.forEach(t => t.forEach(p => box.expandByPoint(p)));
+    const x0 = box.min.x - STEP, z0 = box.min.z - STEP;
+    const nx = Math.ceil((box.max.x - box.min.x) / STEP) + 2;
+    const nz = Math.ceil((box.max.z - box.min.z) / STEP) + 2;
+    const hs = new Float32Array(nx * nz).fill(NaN);
+    for (let jz = 0; jz < nz; jz++) for (let ix = 0; ix < nx; ix++) {
+      const x = x0 + (ix + 0.5) * STEP, z = z0 + (jz + 0.5) * STEP;
+      let best = NaN;
+      for (const [a, b, c] of tris) {
+        const d = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z);
+        if (Math.abs(d) < 1e-9) continue;
+        const l1 = ((b.z - c.z) * (x - c.x) + (c.x - b.x) * (z - c.z)) / d;
+        const l2 = ((c.z - a.z) * (x - c.x) + (a.x - c.x) * (z - c.z)) / d;
+        const l3 = 1 - l1 - l2;
+        if (l1 < -0.02 || l2 < -0.02 || l3 < -0.02) continue;
+        const y = l1 * a.y + l2 * b.y + l3 * c.y;
+        if (!(best >= y)) best = y;
+      }
+      hs[jz * nx + ix] = best;
+    }
+    surfaces.push({ x0, z0, step: STEP, nx, nz, hs, i: it.p.i, j: it.p.j, box: { min: box.min.toArray(), max: box.max.toArray() } });
+  }
+  world.walkSurfaces = surfaces;
+  window.__ironStairs = surfaces.map(s => ({ i: s.i, j: s.j, box: s.box }));
 }

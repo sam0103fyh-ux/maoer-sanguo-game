@@ -582,6 +582,14 @@ export class World {
     if (b && feetY >= b.deck - stepUp && b.deck > g) g = b.deck;
     const p = this.onPlatform(x, z);
     if (p && feetY >= p.top - stepUp && p.top > g) g = p.top;
+    if (this.walkSurfaces) {
+      for (const s of this.walkSurfaces) {
+        const ix = Math.floor((x - s.x0) / s.step), iz = Math.floor((z - s.z0) / s.step);
+        if (ix < 0 || iz < 0 || ix >= s.nx || iz >= s.nz) continue;
+        const h = s.hs[iz * s.nx + ix];
+        if (h === h && h > g && feetY >= h - stepUp) g = h;
+      }
+    }
     return g;
   }
 

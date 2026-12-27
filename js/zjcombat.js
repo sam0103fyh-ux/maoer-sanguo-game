@@ -4,6 +4,9 @@ import * as THREE from 'three';
 
 export function createZhangJiaoCombat(ctx) {
   const { scene, world, P, enemies, ENEMY_TYPES, damageEnemy, particles, audio, cam, camera, stats, owned } = ctx;
+  // 攻擊距離：所有武器同防禦技能嘅距離／半徑 = 原本 × 範圍 × 攻擊距離
+  const reach = () => (stats.area || 1) * (stats.attackRange || 1);
+  const FAN_STEP = 0.21;
 
   // ---------- 黃符貼圖 ----------
   const talismanTex = (() => {
@@ -121,7 +124,7 @@ export function createZhangJiaoCombat(ctx) {
     // 綠色火焰：一級一個火，之後逐級加，滿級八個
     const flameCount = [0, 1, 2, 3, 4, 6, 8];
     const n = ol > 0 ? flameCount[Math.min(6, ol)] : 0;
-    const radius = (2.05 + Math.max(0, ol - 1) * 0.42) * (stats.area || 1);
+    const radius = (2.05 + Math.max(0, ol - 1) * 0.42) * reach();
     while (orbiters.length < n) {
       const m = new THREE.Mesh(orbitFlameGeo, orbitFlameMat.clone());
       m.scale.set(1, 1, 1);
@@ -161,19 +164,22 @@ export function createZhangJiaoCombat(ctx) {
   }
   function shootFlyingTalismans() {
     const lv = Math.max(1, lvl('orbit'));
-    const range = (16 + lv * 1.2) * stats.area;
+    const range = (16 + lv * 1.2) * reach();
+    // 數量：一級 2 張，之後每兩級多一張
     const n = 2 + Math.min(3, Math.floor((lv - 1) / 2));
-    const targets = nearestTargets(range, n);
+    const targets = nearestTargets(range, 1);
     if (!targets.length) return;
+    const t = targets[0];
+    const aim = Math.atan2(t.x - P.x, t.z - P.z);
     const dmg = (8 + lv * 2.2) * (evo('lantern') ? 1.6 : 1);
     for (let i = 0; i < n; i++) {
-      const t = targets[i % targets.length];
+      // 扇形擴散：以瞄準方向為中心左右對稱散開，直飛唔追目標
+      const a = aim + (i - (n - 1) / 2) * FAN_STEP;
       const m = new THREE.Mesh(talismanGeo, talismanMat);
       m.scale.setScalar(2.1);
-      const side = (i - (n - 1) / 2) * 0.35;
-      m.position.set(P.x + side, P.y + 1.35, P.z);
+      m.position.set(P.x, P.y + 1.35, P.z);
       scene.add(m);
-      flyers.push({ m, target: t, tx: t.x, ty: t.y + 1.1, tz: t.z, life: 1.8, dmg, spin: 0 });
+      flyers.push({ m, target: null, dir: a, tx: P.x + Math.sin(a) * range, ty: t.y + 1.1, tz: P.z + Math.cos(a) * range, life: Math.max(1.8, range / 18 + 0.3), dmg, spin: 0 });
     }
     statsCount.fly = (statsCount.fly || 0) + n;
   }
@@ -192,7 +198,7 @@ export function createZhangJiaoCombat(ctx) {
     const n = 5 + Math.min(3, Math.floor((lv - 1) / 2));
     const spread = 0.95;
     const base = P.facing;
-    const dist = 5.2 * stats.area;
+    const dist = 5.2 * reach();
     for (let i = 0; i < n; i++) {
       const a = base + (i - (n - 1) / 2) * (spread / Math.max(1, n - 1)) * 1.6;
       const x = P.x + Math.sin(a) * dist, z = P.z + Math.cos(a) * dist;
@@ -207,9 +213,9 @@ export function createZhangJiaoCombat(ctx) {
       // 預警圈
       const tele = new THREE.Mesh(new THREE.RingGeometry(0.7, 1.0, 24), new THREE.MeshBasicMaterial({ color: 0xffe070, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }));
       tele.rotation.x = -Math.PI / 2; tele.position.set(x, y + 0.07, z);
-      tele.scale.setScalar(1.6 * stats.area);
+      tele.scale.setScalar(1.6 * reach());
       scene.add(tele);
-      fans.push({ m, tele, x, y, z, t: 0, delay: 0.75, r: 2.3 * stats.area, dmg: 16 + lv * 5 });
+      fans.push({ m, tele, x, y, z, t: 0, delay: 0.75, r: 2.3 * reach(), dmg: 16 + lv * 5 });
     }
     statsCount.fan++;
     audio.sfx('shoot');
@@ -220,7 +226,7 @@ export function createZhangJiaoCombat(ctx) {
   const stormFalls = [];
   function startStorm() {
     const lv = owned.weapons.summon || 1;
-    storm = { t: 0, dur: 2.6, next: 0, strikes: 0, r: (8.5 + lv * 0.4) * stats.area, dmg: 22 + lv * 6 };
+    storm = { t: 0, dur: 2.6, next: 0, strikes: 0, r: (8.5 + lv * 0.4) * reach(), dmg: 22 + lv * 6 };
     statsCount.storm++;
     cam.shake = Math.max(cam.shake, 0.9);
     audio.sfx('zap');
@@ -246,7 +252,7 @@ export function createZhangJiaoCombat(ctx) {
     const lv = Math.max(1, lvl('lantern'));
     // 升級先有嘅效果：桃木劍弧升級（lv>=2）或劍氣升級先令劍弧變闊變長
     const strong = Math.max(0, lv - 1) + lvl('blade');
-    const range = (3.3 + Math.min(1.6, strong * 0.35)) * stats.area * (evo('lantern') ? 1.25 : 1);
+    const range = (3.3 + Math.min(1.6, strong * 0.35)) * reach() * (evo('lantern') ? 1.25 : 1);
     const halfArc = 1.25 + Math.min(0.6, strong * 0.12);
     const dmg = (9 + lv * 2.6) * (evo('lantern') ? 1.8 : 1);
     // 面向最近敵人
@@ -410,7 +416,7 @@ export function createZhangJiaoCombat(ctx) {
     statsCount.turbans = turbans.length;
     for (let i = 0; i < turbans.length; i++) {
       const a = turbans[i];
-      const areaMul = stats.area || 1;
+      const areaMul = reach();
       let target = null, bd = (14 * areaMul) * (14 * areaMul);
       for (const e of enemies) {
         if (!e.alive) continue;
@@ -447,7 +453,7 @@ export function createZhangJiaoCombat(ctx) {
       a.m.position.set(a.x, a.y + bob, a.z);
       a.m.rotation.y = a.face;
       a.cd -= dt;
-      if (a.swing < 0 && target && a.cd <= 0 && Math.hypot(target.x - a.x, target.z - a.z) < 1.7 * (stats.area || 1) && Math.abs(target.y - a.y) < 2.4) {
+      if (a.swing < 0 && target && a.cd <= 0 && Math.hypot(target.x - a.x, target.z - a.z) < 1.7 * reach() && Math.abs(target.y - a.y) < 2.4) {
         a.cd = 0.75;
         a.swing = 0;
         a.hitDone = false;
@@ -478,7 +484,7 @@ export function createZhangJiaoCombat(ctx) {
         if (!a.hitDone && k >= 0.55) {
           a.hitDone = true;
           const t = a.pending;
-          if (t && t.alive && Math.hypot(t.x - a.x, t.z - a.z) < 2.2 * (stats.area || 1) && Math.abs(t.y - a.y) < 2.6) {
+          if (t && t.alive && Math.hypot(t.x - a.x, t.z - a.z) < 2.2 * reach() && Math.abs(t.y - a.y) < 2.6) {
             const kx = t.x - a.x, kz = t.z - a.z, kd = Math.hypot(kx, kz) || 1;
             damageEnemy(t, 7 + lv * 2, kx / kd * 3.5, kz / kd * 3.5);
             statsCount.turbanHits = (statsCount.turbanHits || 0) + 1;
@@ -581,7 +587,7 @@ export function createZhangJiaoCombat(ctx) {
       }
       for (const e of enemies) {
         if (!e.alive || o.hitCd.has(e)) continue;
-        if (Math.hypot(e.x - o.m.position.x, e.z - o.m.position.z) < 0.85 * (stats.area || 1) + ENEMY_TYPES[e.type].r * 0.6 && Math.abs(e.y - P.y) < 2.8) {
+        if (Math.hypot(e.x - o.m.position.x, e.z - o.m.position.z) < 0.85 * reach() + ENEMY_TYPES[e.type].r * 0.6 && Math.abs(e.y - P.y) < 2.8) {
           o.hitCd.set(e, 0.45);
           const dx = e.x - P.x, dz = e.z - P.z, d = Math.hypot(dx, dz) || 1;
           damageEnemy(e, odmg, dx / d * 6.5, dz / d * 6.5);
@@ -650,7 +656,7 @@ export function createZhangJiaoCombat(ctx) {
       for (const e of enemies) {
         if (!e.alive || w.hit.has(e)) continue;
         const d = Math.hypot(e.x - w.x, e.z - w.z);
-        if (d < 1.7 * stats.area + ENEMY_TYPES[e.type].r && Math.abs(e.y - P.y) < 3.2) {
+        if (d < 1.7 * reach() + ENEMY_TYPES[e.type].r && Math.abs(e.y - P.y) < 3.2) {
           w.hit.add(e);
           const dx = e.x - P.x, dz = e.z - P.z, dd = Math.hypot(dx, dz) || 1;
           damageEnemy(e, w.dmg, dx / dd * 5, dz / dd * 5);
@@ -669,10 +675,10 @@ export function createZhangJiaoCombat(ctx) {
       const f = fans[i];
       f.t += dt;
       const pulse = 1 + Math.sin(f.t * 18) * 0.12;
-      f.tele.scale.setScalar(1.6 * stats.area * pulse * (0.7 + 0.5 * f.t / f.delay));
+      f.tele.scale.setScalar(1.6 * reach() * pulse * (0.7 + 0.5 * f.t / f.delay));
       f.m.position.y = f.y + 0.06 + Math.sin(f.t * 10) * 0.02;
       if (f.t >= f.delay) {
-        lightningPillar(f.x, f.y, f.z, 0.38 * stats.area, 12, 0.55);
+        lightningPillar(f.x, f.y, f.z, 0.38 * reach(), 12, 0.55);
         cam.shake = Math.max(cam.shake, 0.25);
         for (const e of enemies) {
           if (!e.alive) continue;
@@ -704,7 +710,7 @@ export function createZhangJiaoCombat(ctx) {
         for (const e of enemies) {
           if (!e.alive) continue;
           const dd = Math.hypot(e.x - x, e.z - z);
-          if (dd < 2.4 * stats.area && Math.abs(e.y - y) < 4) {
+          if (dd < 2.4 * reach() && Math.abs(e.y - y) < 4) {
             damageEnemy(e, storm.dmg, (e.x - P.x) / (Math.hypot(e.x - P.x, e.z - P.z) || 1) * 12, (e.z - P.z) / (Math.hypot(e.x - P.x, e.z - P.z) || 1) * 12);
             statsCount.stormHits++; statsCount.knockbacks++;
           }
