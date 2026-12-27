@@ -8,6 +8,8 @@ export const HERO_GLB = {
   mage: { url: 'assets/heroes/mage.glb', name: '魔法師' },
 };
 export const HERO_GLB_HEIGHT = 2.3; // 同張角一樣高，等比縮放，唔改比例
+// Regular_Jump 時間點（秒）：0.46 離地、0.80 最高點、1.12 腳踏地、之後蹲低收勢
+const GUAN_JUMP_TAKEOFF = 0.46, GUAN_JUMP_APEX = 0.80, GUAN_JUMP_TOUCH = 1.10, GUAN_JUMP_LAND = 1.12;
 const GUAN_ATTACK_CLIPS = ['Attack', 'Left_Slash', 'Thrust_Slash', 'Double_Combo_Attack'];
 
 const cache = new Map();
@@ -111,6 +113,25 @@ export async function buildHeroGLB(heroId) {
       actions[ak].clampWhenFinished = true;
       guanAttackKeys.push(ak);
     }
+    else if (heroId === 'guan' && c.name === 'Regular_Jump') {
+      // 關銀屏跳躍：用 Regular_Jump（1.87 秒，原地跳），剷走髖部向上嘅根位移，避免同物理 P.y 疊加成「跳兩次」
+      const jc = c.clone();
+      for (const tr of jc.tracks) {
+        if (/Hips\.position$/.test(tr.name)) {
+          const v = tr.values;
+          const baseY = v[1];
+          for (let i = 1; i < v.length; i += 3) if (v[i] > baseY) v[i] = baseY;
+        }
+      }
+      actions.jump = mixer.clipAction(jc);
+      actions.jump.setLoop(THREE.LoopOnce, 1);
+      actions.jump.clampWhenFinished = true;
+    }
+    else if (heroId === 'guan' && c.name === 'Dead') {
+      actions.death = mixer.clipAction(c);
+      actions.death.setLoop(THREE.LoopOnce, 1);
+      actions.death.clampWhenFinished = true;
+    }
     else if (heroId === 'huang' && c.name === 'Archery_Shot_3') { actions.shoot = mixer.clipAction(c); actions.shoot.setLoop(THREE.LoopOnce, 1); actions.shoot.clampWhenFinished = true; }
     else if (heroId === 'mage' && c.name === 'mage_soell_cast') { actions.cast = mixer.clipAction(c); actions.cast.setLoop(THREE.LoopOnce, 1); actions.cast.clampWhenFinished = true; }
     else if (heroId === 'huang' && c.name === 'Run_and_Shoot') { actions.shootRun = mixer.clipAction(c); actions.shootRun.setLoop(THREE.LoopOnce, 1); actions.shootRun.clampWhenFinished = true; }
@@ -123,7 +144,7 @@ export async function buildHeroGLB(heroId) {
     state: 'idle', t: 0, flash: 0, height: HERO_GLB_HEIGHT, placeholder: false, built: 'heroglb',
     shadow, mixer, actions, current: 'idle', deathK: 0, scale, rawH,
     clips: gltf.animations.map(c => c.name),
-    guanAttackKeys, guanAttackIdx: 0, guanAttackSeq: 0, guanAtkKey: null, guanAtkRestart: false,
+    jumpLand: 0, guanAttackKeys, guanAttackIdx: 0, guanAttackSeq: 0, guanAtkKey: null, guanAtkRestart: false,
   };
   return g;
 }
@@ -146,7 +167,10 @@ export function animateHeroGLB(hero, dt, state, speed01, ctx) {
     u.guanAttackIdx = (u.guanAttackIdx + 1) % u.guanAttackKeys.length;
     u.guanAtkRestart = true;
   }
+  const airborne = u.heroId === 'guan' && !!u.actions.jump && !!P && !P.dead && state !== 'death'
+    && (P.grounded === false || state === 'jump' || state === 'fall');
   if (state === 'death' || (P && P.dead)) want = 'death';
+  else if (airborne) want = 'jump';
   else if (casting) want = 'cast';
   else if (shooting) {
     const sp = Math.hypot(P.vx, P.vz);
@@ -160,21 +184,55 @@ export function animateHeroGLB(hero, dt, state, speed01, ctx) {
     if (sp > 0.6) want = (speed01 < 0.72 && sp < 8) ? 'walk' : 'run';
   }
   if (!u.actions[want] && want !== 'death') want = 'idle';
-  const wantAct = want === 'death' ? 'idle' : want;
+  const wantAct = (want === 'death' && !u.actions.death) ? 'idle' : want;
+  // 落地之後播返 Regular_Jump 尾段嘅落地蹲低收勢，再轉返行／跑／企
+  if (u.heroId === 'guan' && u.actions.jump) {
+    if (wantAct === 'jump') u.jumpLand = 0;
+    else if (u.current === 'jump' && !u.jumpLandDone && !(u.jumpLand > 0) && wantAct !== 'death') u.jumpLand = 0.001;
+    if (wantAct === 'jump') u.jumpLandDone = false;
+    if (u.jumpLand > 0 && wantAct !== 'death' && wantAct !== 'jump') {
+      u.jumpLand += dt;
+      if (u.jumpLand < 0.30 && !(wantAct && wantAct.startsWith('guanAtk_'))) {
+        // 保持落地收勢
+      } else { u.jumpLand = 0; u.jumpLandDone = true; }
+    }
+    if (wantAct === 'death') { u.jumpLand = 0; u.jumpLandDone = false; }
+  }
+  const landing = u.jumpLand > 0 && wantAct !== 'death' && wantAct !== 'jump';
+  const playAct = landing ? 'jump' : wantAct;
   const restart = (u.shootRestart && (wantAct === 'shoot' || wantAct === 'shootRun'))
     || (u.guanAtkRestart && wantAct.startsWith('guanAtk_'));
-  if (wantAct !== u.current || restart) {
+  if (playAct !== u.current || restart) {
     u.shootRestart = false;
     u.guanAtkRestart = false;
-    const prev = u.actions[u.current], next = u.actions[wantAct];
+    const prev = u.actions[u.current], next = u.actions[playAct];
     if (next) {
       next.reset(); next.enabled = true; next.setEffectiveWeight(1);
-      const fade = wantAct.startsWith('guanAtk_') ? 0.10 : 0.18;
+      next.paused = false;
+      if (playAct === 'jump') next.time = landing ? GUAN_JUMP_LAND : GUAN_JUMP_TAKEOFF;
+      const fade = playAct.startsWith('guanAtk_') ? 0.10 : (playAct === 'jump' || u.current === 'jump' ? 0.08 : 0.18);
       if (prev && prev !== next) next.crossFadeFrom(prev, fade, false);
       next.play();
-      u.current = wantAct;
+      u.current = playAct;
     }
   }
+  // 空中：按垂直速度對位 Regular_Jump 嘅起跳→最高點→落地姿勢（手動設定時間，唔靠播放速度）
+  if (u.current === 'jump' && u.actions.jump) {
+    const ja = u.actions.jump;
+    if (!landing && P) {
+      const V = 10.2; // main.js JUMP_V
+      const vy = P.vy || 0;
+      let t;
+      if (vy >= 0) t = GUAN_JUMP_TAKEOFF + (1 - Math.min(1, vy / V)) * (GUAN_JUMP_APEX - GUAN_JUMP_TAKEOFF);
+      else t = GUAN_JUMP_APEX + Math.min(1, -vy / V) * (GUAN_JUMP_TOUCH - GUAN_JUMP_APEX);
+      ja.time = t;
+      ja.paused = true;
+    } else if (landing) {
+      ja.paused = false;
+      ja.timeScale = 1.6;
+      if (ja.time < GUAN_JUMP_LAND) ja.time = GUAN_JUMP_LAND;
+    }
+  } else if (u.actions.jump) u.actions.jump.paused = false;
   if (u.current.startsWith('guanAtk_') && u.actions[u.current]) {
     u.actions[u.current].timeScale = 1.45;
   } else if (u.current === 'idle' && u.heroId === 'guan' && u.actions.idle) {
@@ -187,9 +245,16 @@ export function animateHeroGLB(hero, dt, state, speed01, ctx) {
   }
   u.mixer.update(dt);
 
-  if (want === 'death') u.deathK = Math.min(1, u.deathK + dt * 1.4); else u.deathK = Math.max(0, u.deathK - dt * 3);
-  u.body.rotation.x = -u.deathK * Math.PI / 2 * 0.96;
-  u.body.position.y = u.deathK * 0.25;
+  if (want === 'death' && u.actions.death) {
+    // 關銀屏：播模型自己嘅 Dead 動作，唔再成個身體向後跌倒
+    u.deathK = 0;
+    u.body.rotation.x = 0;
+    u.body.position.y = 0;
+  } else {
+    if (want === 'death') u.deathK = Math.min(1, u.deathK + dt * 1.4); else u.deathK = Math.max(0, u.deathK - dt * 3);
+    u.body.rotation.x = -u.deathK * Math.PI / 2 * 0.96;
+    u.body.position.y = u.deathK * 0.25;
+  }
 
   if (u.shadow) {
     const air = P ? Math.max(0, P.y - (ctx.groundY ?? P.y)) : 0;

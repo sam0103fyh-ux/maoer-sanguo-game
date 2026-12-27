@@ -571,6 +571,13 @@ function horrorSpawnWave() {
     const e = spawnEnemy('zombie', sp.x + (Math.random() - 0.5) * 2.2, sp.z + (Math.random() - 0.5) * 2.2);
     if (e) horrorWaveLog.push({ wave: horrorWave, type: 'zombie', src: sp.src });
   }
+  if (horrorEnemies && horrorEnemies.aliveBones) {
+    const sp = spots[horrorWave % spots.length];
+    for (let k = 0; k < 2 && horrorEnemies.aliveBones(enemies) < 4; k++) {
+      const e = spawnEnemy('bonemonster', sp.x + (k - 0.5) * 2.4, sp.z + 1.5);
+      if (e) horrorWaveLog.push({ wave: horrorWave, type: 'bonemonster', src: sp.src });
+    }
+  }
   if (horrorWave % 3 === 0) {
     for (let k = 0; k < 2; k++) {
       const e = spawnEnemy('cavalry', (k - 0.5) * 1.6, -48.5);
@@ -600,6 +607,8 @@ function pickHorrorType() {
     const want = Math.min(JIANGSHI_MAX, 2 + Math.floor(gameTime / 25));
     if (jiangshi.aliveCount() < want && Math.random() < 0.35) return 'jiangshi';
   }
+  // 黑骨恐怖怪:同時最多 4 隻,混入補怪
+  if (horrorEnemies && horrorEnemies.aliveBones && horrorEnemies.aliveBones(enemies) < 4 && Math.random() < 0.16) return 'bonemonster';
   if (difficulty() >= 0.5 && Math.random() < 0.12) return 'cavalry';
   return 'zombie';
 }
@@ -809,6 +818,7 @@ function killEnemy(e) {
   if (!e.alive) return;
   if (e.type === 'jiangshi' && jiangshi) jiangshi.noteDeath(e);
   if (e.type === HK_MONSTER_TYPE && hkMonster) hkMonster.noteDeath(e);
+  if (e.type === 'bonemonster' && horrorEnemies && horrorEnemies.noteDeath) horrorEnemies.noteDeath(e);
   e.alive = false; aliveCount--; kills++;
   const T0 = ENEMY_TYPES[e.type];
   gems.drop(e.x, e.y + 0.5, e.z, T0.xp);
@@ -2081,6 +2091,49 @@ function updatePropsAnim(t) {
 }
 
 const _frontRootEl = document.getElementById('frontRoot');
+// ---- attack range circle under the player ----
+const attackRangeCircle = (() => {
+  const g = new THREE.Group();
+  g.name = 'attack-range-circle';
+  const fill = new THREE.Mesh(
+    new THREE.CircleGeometry(1, 64),
+    new THREE.MeshBasicMaterial({ color: 0xd8f3ff, transparent: true, opacity: 0.085, depthWrite: false, side: THREE.DoubleSide })
+  );
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(0.965, 1.0, 72),
+    new THREE.MeshBasicMaterial({ color: 0xeaf8ff, transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide })
+  );
+  for (const m of [fill, ring]) { m.rotation.x = -Math.PI / 2; m.renderOrder = 2; g.add(m); }
+  g.visible = false;
+  scene.add(g);
+  return g;
+})();
+function primaryAttackRange() {
+  const id = hero.userData && hero.userData.heroId;
+  const area = stats.area || 1;
+  // huangbow.js: nearest(RANGE * stats.area), RANGE = 30
+  if (id === 'huang') return 30 * area;
+  // magecombat.js: ghostbolt nearest 30 * stats.area
+  if (id === 'mage') return 30 * area;
+  // zjcombat.js basicAttack (zhangjiao and guan)
+  const lv = Math.max(1, owned.weapons.lantern || 0);
+  const strong = Math.max(0, lv - 1) + (owned.weapons.blade || 0);
+  return (3.3 + Math.min(1.6, strong * 0.35)) * area * (owned.evolved.lantern ? 1.25 : 1);
+}
+function updateAttackRangeCircle() {
+  const show = state === 'play' && !P.dead && hero && hero.visible !== false;
+  attackRangeCircle.visible = !!show;
+  if (!show) return;
+  const r = primaryAttackRange();
+  attackRangeCircle.scale.set(r, 1, r);
+  let gy = world.groundAt(P.x, P.z, P.y + 0.5, 3);
+  if (!(gy >= 0)) gy = P.y;
+  // keep it on the ground under the feet even while jumping
+  if (P.grounded) gy = Math.min(gy, P.y);
+  attackRangeCircle.position.set(P.x, gy + 0.08, P.z);
+  attackRangeCircle.userData.radius = r;
+}
+
 function frame(now) {
   requestAnimationFrame(frame);
   // 封面同揀角色畫面係全不透明遮蓋層，期間暫停背景隱藏三維場景繪製，節省效能
@@ -2162,6 +2215,8 @@ function frame(now) {
   lightning.update(dt);
   updatePropsAnim(t);
   dmgNumbers.update(dt);
+
+  updateAttackRangeCircle();
   updateHUD(dt);
   renderer.render(scene, camera);
 }
@@ -2287,5 +2342,6 @@ window.G = {
   get huangBow() { return huangBow; },
   MAP_ID,
   get hkMonsterLoad() { return window.__hkMonsterLoad || null; },
+  attackRange() { return { visible: attackRangeCircle.visible, radius: attackRangeCircle.userData.radius || 0, x: attackRangeCircle.position.x, y: attackRangeCircle.position.y, z: attackRangeCircle.position.z }; },
   damageEnemy,
 };

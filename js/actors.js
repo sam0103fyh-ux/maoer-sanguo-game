@@ -43,6 +43,7 @@ export const ENEMY_TYPES = {
   boss:     { name: '最終首領・虛空守門者', hp: 9000,speed: 2.4, r: 2.2,  h: 3.4,  dmg: 34, xp: 800, scale: 2.4,  boss: true },
   zombie:   { name: '殭屍兵',               hp: 22,  speed: 3.2, r: 0.55, h: 1.9,  dmg: 8,  xp: 2,   scale: 1.0 },
   cavalry:  { name: '鬼火騎兵',             hp: 70,  speed: 5.2, r: 1.05, h: 3.2,  dmg: 14, xp: 6,   scale: 1.0 },
+  bonemonster: { name: '黑骨恐怖怪',         hp: 55,  speed: 3.6, r: 0.8,  h: 3.2,  dmg: 12, xp: 5,   scale: 1.0 },
 };
 
 /** 每個怪物類型砌一組真正立體細節模型（腳底 y=0，面向 +Z）。仍然係之前嗰批原創怪物，唔係士兵。 */

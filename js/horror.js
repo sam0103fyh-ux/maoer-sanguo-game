@@ -703,19 +703,8 @@ export async function buildHorror(scene, world) {
     const o = place('gate', g.x, g.y, g.z, g.rotY, 1);
     if (o) o.name = g.name;
   }
-  // 兩隻優化版黑骨恐怖怪地標：分別鎮守北城門同東高台城門外側，貼地且完全避開門洞、繞路、樓梯同斜坡
-  const HORROR_MONSTERS = [
-    { name: 'horror-monster-north', x: 11.6, y: horrorTerrain(11.6, -51.5), z: -51.5, rotY: -0.35, scale: 1.85 },
-    { name: 'horror-monster-east', x: 57.0, y: horrorTerrain(57.0, 16.8), z: 16.8, rotY: -0.25, scale: 1.85 },
-  ];
+  // 黑骨恐怖怪改做真正會追擊、可以打死嘅敵人（見 createHorrorEnemies），唔再擺靜止地標
   world.horrorMonsters = [];
-  for (const m of HORROR_MONSTERS) {
-    const o = place('monster', m.x, m.y, m.z, m.rotY, m.scale);
-    if (o) {
-      o.name = m.name;
-      world.horrorMonsters.push({ ...m, obj: o });
-    }
-  }
   const lionL = place('lion', -14, 0, -48, 0, 1);
   const lionR = place('lion', 14, 0, -48, 0, 1);
   place('altar', ALTAR.x, ALTAR.y, ALTAR.z, 0, 1);
@@ -778,10 +767,6 @@ export async function buildHorror(scene, world) {
   // 石獅
   colliders.push({ x: -14, z: -48, r: 1.25, base: 0, top: 3.6 });
   colliders.push({ x: 14, z: -48, r: 1.25, base: 0, top: 3.6 });
-  // 黑骨恐怖怪地標碰撞（細圓柱，唔擋路）
-  for (const m of HORROR_MONSTERS) {
-    colliders.push({ x: m.x, z: m.z, r: 1.05, base: m.y, top: m.y + 3.6 });
-  }
   // 桃樹樹幹
   for (const [x, z, r, s] of trees) if (!inSidePath(x, z, 2)) colliders.push({ x, z, r: 0.85 * s, base: 0, top: 9 * s });
   // 寶箱
@@ -905,7 +890,7 @@ export async function buildHorror(scene, world) {
 export function createHorrorEnemies(scene, loaded) {
   const root = new THREE.Group();
   scene.add(root);
-  const pool = { zombie: [], cavalry: [] };
+  const pool = { zombie: [], cavalry: [], bonemonster: [] };
   const make = (key) => {
     if (!loaded[key]) return null;
     const obj = cloneSkinned(loaded[key].scene);
@@ -924,13 +909,78 @@ export function createHorrorEnemies(scene, loaded) {
     a.reset(); a.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity); a.fadeIn(0.12); a.play();
     v.current = a;
   };
+  // 黑骨恐怖怪：冇骨架動畫，用程序動作——追擊時左右擺、上下起伏，近身攻擊時向前撲，受擊閃白，死亡時倒下淡出
+  const corpses = [];
+  const BONE_SCALE = 1.7;
+  const tint = (obj, flash) => {
+    obj.traverse(o => {
+      if (!o.isMesh) return;
+      const ms = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of ms) {
+        if (!m.emissive) continue;
+        if (m.userData.baseEmissive == null) m.userData.baseEmissive = m.emissive.getHex();
+        if (flash > 0) m.emissive.setRGB(flash, flash * 0.85, flash * 0.85);
+        else m.emissive.setHex(m.userData.baseEmissive);
+      }
+    });
+  };
+  const fade = (obj, opacity) => {
+    obj.traverse(o => {
+      if (!o.isMesh) return;
+      const ms = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of ms) { m.transparent = opacity < 1; m.opacity = opacity; m.depthWrite = opacity >= 1; }
+    });
+  };
   return {
     root,
+    noteDeath(e) {
+      if (!loaded.monster) return;
+      const obj = loaded.monster.scene.clone(true);
+      obj.traverse(o => { if (o.isMesh) { o.material = Array.isArray(o.material) ? o.material.map(m => m.clone()) : o.material.clone(); o.castShadow = false; } });
+      obj.scale.setScalar(BONE_SCALE);
+      obj.position.set(e.x, e.y, e.z);
+      obj.rotation.set(0, e.face || 0, 0);
+      root.add(obj);
+      corpses.push({ obj, t: 0, face: e.face || 0 });
+    },
+    aliveBones(enemies) { let n = 0; for (const e of enemies) if (e.alive && e.type === 'bonemonster') n++; return n; },
     update(enemies, dt) {
-      const used = { zombie: 0, cavalry: 0 };
+      for (let i = corpses.length - 1; i >= 0; i--) {
+        const c = corpses[i];
+        c.t += dt;
+        const k = Math.min(1, c.t / 0.55);
+        c.obj.rotation.x = -k * Math.PI / 2 * 0.95;
+        c.obj.position.y += 0; 
+        if (c.t > 0.7) fade(c.obj, Math.max(0, 1 - (c.t - 0.7) / 0.8));
+        if (c.t > 1.5) { root.remove(c.obj); corpses.splice(i, 1); }
+      }
+      const used = { zombie: 0, cavalry: 0, bonemonster: 0 };
       for (const e of enemies) {
-        if (!e.alive || (e.type !== 'zombie' && e.type !== 'cavalry')) continue;
+        if (!e.alive || (e.type !== 'zombie' && e.type !== 'cavalry' && e.type !== 'bonemonster')) continue;
         const key = e.type;
+        if (key === 'bonemonster') {
+          const i = used[key]++;
+          if (!pool[key][i]) {
+            if (!loaded.monster) { pool[key][i] = null; }
+            else {
+              const obj = loaded.monster.scene.clone(true);
+              obj.traverse(o => { if (o.isMesh) { o.material = Array.isArray(o.material) ? o.material.map(m => m.clone()) : o.material.clone(); o.castShadow = true; o.frustumCulled = false; } });
+              root.add(obj);
+              pool[key][i] = { obj };
+            }
+          }
+          const v = pool[key][i];
+          if (!v) continue;
+          v.obj.visible = true;
+          const ph = e.phase || 0;
+          const stride = Math.abs(Math.sin(ph)) * 0.16;
+          const lunge = e.wind > 0 ? (1 - e.wind / 0.48) : 0;
+          v.obj.position.set(e.x + Math.sin(e.face || 0) * lunge * 0.55, e.y + stride, e.z + Math.cos(e.face || 0) * lunge * 0.55);
+          v.obj.rotation.set(lunge * 0.42 + Math.sin(ph * 2) * 0.04, e.face || 0, Math.sin(ph) * 0.13);
+          v.obj.scale.set(BONE_SCALE * (1 + lunge * 0.06), BONE_SCALE * (1 - lunge * 0.05), BONE_SCALE * (1 + lunge * 0.06));
+          tint(v.obj, e.flash > 0 ? Math.min(1, e.flash) : 0);
+          continue;
+        }
         const i = used[key]++;
         if (!pool[key][i]) pool[key][i] = make(key);
         const v = pool[key][i];
@@ -946,7 +996,7 @@ export function createHorrorEnemies(scene, loaded) {
         play(v, clip);
         v.mixer.update(dt);
       }
-      for (const key of ['zombie', 'cavalry']) {
+      for (const key of ['zombie', 'cavalry', 'bonemonster']) {
         for (let i = used[key]; i < pool[key].length; i++) if (pool[key][i]) pool[key][i].obj.visible = false;
       }
     },
